@@ -234,7 +234,7 @@ test('multi META transfers reset all camps before applying and verify all before
  assert(source.indexOf('phase:"reset"')<source.indexOf('phase:"apply"'));
  assert(source.indexOf('phase:"apply"')<source.indexOf('plan.actual.filter'));
  assert.match(src.get('openMetaUploadDatePicker'),/state\.camps\.join/);
- assert.match(src.get('uploadMetaSchedulesForDates'),/return uploadMultiCampMeta\(dates\)/);
+ assert.match(src.get('bind'),/uploadMultiCampMeta\(selectedMultiMetaTargets\(\)\)/);
 });
 
 test('attendance outage is isolated from ordinary week loading but strict META preflight still rejects',async()=>{
@@ -260,5 +260,13 @@ test('META pending marks are based on persisted flags and deleted routes; unchan
 });
 test('both save paths and all META paths reload persisted UI status',()=>{
  for(const name of ['saveAll','saveMultiCampSchedules','uploadMetaScheduleForDate','uploadMultiCampMeta','uploadMetaSchedulesForDates'])assert.match(src.get(name),/await refreshSavedMetaBoard\(\)/);
- assert.match(src.get('renderTable'),/metaCellPending\(date,row\)/);assert.match(src.get('openMetaUploadDatePicker'),/metaUploadDayStatus\(date\)/);
+ assert.match(src.get('renderTable'),/metaCellPending\(date,row\)/);assert.match(src.get('openMetaUploadDatePicker'),/openMultiMetaPicker\(\)/);assert.match(src.get('openMultiMetaPicker'),/metaDayStatus\(date\)/);
+});
+
+test('multi META selection preserves exact camp-date pairs rather than Cartesian product',()=>{
+ const state={weekDates:['2026-12-01','2026-12-02'],multiCampData:[{context:{}},{context:{}}]};
+ const els={metaUploadDateList:{querySelectorAll:()=>[{dataset:{campIndex:'0',date:'2026-12-01'}},{dataset:{campIndex:'1',date:'2026-12-02'}}]}};
+ const {selectedMultiMetaTargets}=build(['selectedMultiMetaTargets'],{state,els,normalizeDateInput:x=>x});
+ assert.equal(JSON.stringify(selectedMultiMetaTargets()),JSON.stringify([{index:0,date:'2026-12-01'},{index:1,date:'2026-12-02'}]));
+ const upload=src.get('uploadMultiCampMeta');assert.match(upload,/for\(const target of jobs\)/);assert.match(upload,/selected\.has\(r\.camp\+"\|"\+r\.schedule_date\)/);
 });
