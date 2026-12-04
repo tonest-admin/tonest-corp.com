@@ -301,3 +301,41 @@ test('Excel and META selected date controls remain separate',()=>{
  assert.equal(JSON.stringify(selectedMultiExcelTargets()),JSON.stringify([{index:0,date:dates[0]}]));
  assert.equal(JSON.stringify(selectedMultiMetaTargets()),JSON.stringify([{index:1,date:dates[1]}]));
 });
+
+test('read-only week load never inserts derived off-duty changes into dirty state',()=>{
+ const date='2026-12-04',wave='WAVE2';
+ const base=[{schedule_date:date,camp:'대구3',wave,route_label:'201C',driver_name:'Alice',driver_coupang_id:'alice',is_active:true},
+ {schedule_date:date,camp:'대구3',wave,route_label:'휴무자',driver_name:'Bob',is_active:true}];
+ const drivers=['Alice','Bob','Carol'].map(name=>({person_name:name,coupang_id:name.toLowerCase(),camp_code:'대구3',wave:'주간'}));
+ const camps=[{camp:'대구2'},{camp:'대구3'}],generatedKey=date+'||대구3||'+wave+'||휴무자';
+ for(const multi of [false,true]){
+   const entry={camp:'대구3',context:{dirty:new Map()}};
+   const empty={camp:'대구2',context:{dirty:new Map()}};
+   const state={camp:multi?'':'대구3',camps:multi?['대구2','대구3']:['대구3'],wave,weekDates:[date],
+     attendanceRows:base,driversRaw:drivers,dirty:new Map(),multiCampData:multi?[empty,entry]:[]};
+   const fns=build(['attendanceRowKey','mergeAttendanceRows','autoOffRows','collectMultiCampDirty','refreshAutoOff'],{state,CONFIG:{camps},multipleCampMode:()=>multi,attendanceToday:()=>date});
+   const dirty=multi?entry.context.dirty:state.dirty;
+   // The roster really does disagree with the persisted off-duty row.
+   assert.equal(fns.autoOffRows(base,[],drivers,[{camp:'대구3',wave,schedule_date:date}],camps,date)[0].driver_name,'Bob,Carol');
+   fns.refreshAutoOff();fns.refreshAutoOff();
+   assert.equal(state.dirty.size,0);assert.equal(dirty.size,0);
+   // Explicit save can reconcile the off-duty roster.
+   fns.refreshAutoOff(false,true);
+   assert.equal(state.dirty.size,1);assert.equal(dirty.get(generatedKey).driver_name,'Bob,Carol');
+   // A clean render does not preserve synthetic edits on its own.
+   fns.refreshAutoOff();
+   assert.equal(state.dirty.size,0);assert.equal(dirty.size,0);
+   // A genuine assignment edit still recalculates derived off-duty rows.
+   const change={...base[0],driver_name:'Bob',driver_coupang_id:'bob'};
+   dirty.set(fns.attendanceRowKey(change),change);
+   if(multi)fns.collectMultiCampDirty();
+   fns.refreshAutoOff();
+   assert.equal(dirty.get(generatedKey).driver_name,'Alice,Carol');
+   assert.equal(state.dirty.size,2);
+ }
+});
+test('explicit save still recalculates off-duty data; ordinary render is not forced',()=>{
+ assert.match(src.get('saveAll'),/refreshAutoOff\(false,true\)/);
+ assert.match(src.get('saveMultiCampSchedules'),/refreshAutoOff\(false,true\)/);
+ assert.match(src.get('render'),/refreshAutoOff\(\)/);
+});

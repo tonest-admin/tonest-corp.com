@@ -3148,7 +3148,7 @@
       }
       function attendanceToday(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10)}
 
-      function refreshAutoOff(updateInputs=false){
+      function refreshAutoOff(updateInputs=false,explicitSave=false){
         if(!Array.isArray(state.attendanceRows)||state.activeMultiCamp||state.metaUploadBusy)return;
         const entries=multipleCampMode()?state.multiCampData:[null];
         for(const entry of entries){
@@ -3157,7 +3157,12 @@
         }
         if(multipleCampMode())collectMultiCampDirty();
         const targets=state.camps.flatMap(camp=>state.weekDates.map(schedule_date=>({camp,wave:state.wave,schedule_date})));
-        const generated=autoOffRows(state.attendanceRows,[...state.dirty.values()],state.driversRaw,targets,CONFIG.camps,attendanceToday());
+        // A read/render must not create unsaved edits from a changed driver roster.
+        // Recalculate derived off-duty rows only after a real schedule edit or
+        // an explicit Save. On a clean load, render the persisted schedule.
+        const generated=(explicitSave||state.dirty.size>0)
+          ?autoOffRows(state.attendanceRows,[...state.dirty.values()],state.driversRaw,targets,CONFIG.camps,attendanceToday())
+          :[];
         for(const r of generated){
           const entry=multipleCampMode()?entries.find(e=>e.camp===r.camp):null;
           const dirty=entry?entry.context.dirty:state.dirty;
@@ -4234,7 +4239,7 @@
 
       async function saveMultiCampSchedules(){
         if(state.savingMulti||state.loading||state.metaUploadBusy)return;
-        refreshAutoOff();
+        refreshAutoOff(false,true);
         if(!state.multiCampData.length){alert("먼저 불러오기를 해주세요.");return}
         if(!state.dirty.size){alert("저장할 변경사항이 없습니다.");return}
         hideSuggest();
@@ -4279,8 +4284,8 @@
 
       async function saveAll(){
         if(state.metaUploadBusy||state.loading||state.savingMulti)return;
-        refreshAutoOff();
         if(multipleCampMode())return saveMultiCampSchedules();
+        refreshAutoOff(false,true);
         if(!state.camp||!state.weekDates.length){alert("먼저 불러오기를 해주세요.");return}
 
         try{
