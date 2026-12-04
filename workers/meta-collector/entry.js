@@ -1541,7 +1541,7 @@ function advanceProgress(prev, d, ret, fb, batch, now) {
     completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
 }
 
-const BUILD_VERSION='2026-12-04-stateful-retention-v1';
+const BUILD_VERSION='2026-12-04-route-directory-v2';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1831,6 +1831,10 @@ const worker={
     const isKeepalive=String(event?.cron||'')==='*/5 * * * *';
     if(isKeepalive){
       ctx.waitUntil((async()=>{
+        // Capture observed subroutes before archival/compaction; a failure must not block collection.
+        try {
+          await sbPost(env,'rpc/tn_sync_realtime_route_subroutes',{p_include_history:false});
+        } catch(e){console.error('TONEST SUBROUTE SYNC',e.message);}
         // Independent retention maintenance; failures must not prevent session renewal.
         try {
           await sbPost(env,'rpc/tn_archive_expired_realtime_batches',{p_limit:5});

@@ -101,3 +101,50 @@ test("route information page does not discard unsaved rows on focus",()=>{
  assert.match(html,/data-sync/);
  assert.doesNotMatch(html,/전체 저장 완료 · MAROOWELL에도 반영되었습니다/);
 });
+
+test("arrival camp catalog is authenticated and reads only tenant mirror",async()=>{
+ const old=globalThis.fetch;
+ globalThis.fetch=async(url)=>{
+  const u=new URL(String(url));
+  assert.equal(u.hostname,"db.example.test");
+  if(u.pathname==="/auth/v1/user")return Response.json({id:"test-user"});
+  if(u.pathname==="/rest/v1/profiles")return Response.json([{user_id:"test-user",role:"admin",status:"active"}]);
+  if(u.pathname==="/rest/v1/camps_mirror")return Response.json([{source_id:40,camp:"대구1",mb_camp:"본캠프",address:"대구 테스트 주소"}]);
+  throw Error("Unexpected "+u);
+ };
+ try{
+  const res=await worker.fetch(req("/camps"),ENV);
+  assert.equal(res.status,200);
+  assert.equal((await res.json()).rows[0].source_id,40);
+  const denied=await worker.fetch(new Request(BASE+"/camps",{headers:{Origin:ORIGIN}}),ENV);
+  assert.equal(denied.status,401);
+ }finally{globalThis.fetch=old;}
+});
+test("arrival ID must belong to same camp; selected name and address override client text",async()=>{
+ const old=globalThis.fetch;let posts=0;
+ globalThis.fetch=async(url,init={})=>{
+  const u=new URL(String(url)),method=init.method||"GET";
+  assert.equal(u.hostname,"db.example.test");
+  if(u.pathname==="/auth/v1/user")return Response.json({id:"test-user"});
+  if(u.pathname==="/rest/v1/profiles")return Response.json([{user_id:"test-user",role:"admin",status:"active"}]);
+  if(u.pathname==="/rest/v1/camps_mirror"){
+   return Response.json(u.searchParams.get("source_id")==="eq.40"&&u.searchParams.get("camp")==="eq.대구1"?[{source_id:40,camp:"대구1",mb_camp:"본캠프",address:"테스트 주소"}]:[]);
+  }
+  if(u.pathname==="/rest/v1/tonest_route_info"&&method==="GET")return Response.json([]);
+  if(u.pathname==="/rest/v1/tonest_route_info"&&method==="POST"){
+   posts++;const body=JSON.parse(init.body);
+   assert.equal(body.arrival_camp_id,40);
+   assert.equal(body.delivery_location_name,"본캠프");
+   assert.equal(body.delivery_location_address,"테스트 주소");
+   return Response.json([{...body,id:-40}]);
+  }
+  throw Error("Unexpected "+method+" "+u);
+ };
+ try{
+  let res=await worker.fetch(req("/routes","POST",{camp:"대구1",route_code:"114A",arrival_camp_id:40,delivery_location_address:"잘못된 주소"}),ENV);
+  assert.equal(res.status,201,JSON.stringify(await res.clone().json()));
+  res=await worker.fetch(req("/routes","POST",{camp:"대구2",route_code:"114A",arrival_camp_id:40}),ENV);
+  assert.equal(res.status,400);
+  assert.equal(posts,1);
+ }finally{globalThis.fetch=old;}
+});

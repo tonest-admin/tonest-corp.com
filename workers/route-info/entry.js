@@ -196,15 +196,42 @@ function normalizedRouteWave(value) {
   if(v===""||v==="미지정")return null;
   throw httpError(400,"라우트 근무구분은 주간, 야간 또는 미지정이어야 합니다.");
 }
+function arrivalCampId(value) {
+  if(value==null||clean(value)==="")return null;
+  const id=Number(value);
+  if(!Number.isSafeInteger(id)||id<=0)throw httpError(400,"입차지 ID가 유효하지 않습니다.");
+  return id;
+}
+async function listArrivalCamps(request,env){
+  await requireUser(request,env,false);
+  const p=new URLSearchParams({select:"source_id,camp,mb_camp,code,address",order:"camp.asc,mb_camp.asc,source_id.asc",limit:"2000"});
+  const rows=await tnFetch(env,"/rest/v1/camps_mirror?"+p.toString(),{method:"GET"});
+  return json(request,{rows:Array.isArray(rows)?rows:[]});
+}
+async function validateArrivalCamp(env,record){
+  if(record.arrival_camp_id==null)return;
+  const p=new URLSearchParams({select:"source_id,camp,mb_camp,address",source_id:"eq."+record.arrival_camp_id,camp:"eq."+record.camp,limit:"1"});
+  const rows=await tnFetch(env,"/rest/v1/camps_mirror?"+p.toString(),{method:"GET"});
+  const match=Array.isArray(rows)?rows[0]:null;
+  if(!match||Number(match.source_id)!==record.arrival_camp_id||clean(match.camp)!==record.camp)
+    throw httpError(400,"선택한 입차지가 해당 캠프에 속하지 않습니다.");
+  record.delivery_location_name=clean(match.mb_camp)||"본캠프";
+  record.delivery_location_address=clean(match.address)||null;
+}
 function localPayload(body, current = null) {
+  const camp=hasOwn(body,"camp")?clean(body.camp):clean(current?.camp);
+  const campChanged=!!current&&camp!==clean(current.camp);
+  const arrival=hasOwn(body,"arrival_camp_id")?arrivalCampId(body.arrival_camp_id):
+    campChanged?null:arrivalCampId(current?.arrival_camp_id);
   return {
-    camp: hasOwn(body, "camp") ? clean(body.camp) : clean(current?.camp),
+    camp,
+    arrival_camp_id:arrival,
     route_code: hasOwn(body, "route_code") ? code(body.route_code) : code(current?.route_code),
     wave: hasOwn(body,"wave") ? normalizedRouteWave(body.wave) : normalizedRouteWave(current?.wave),
     contract_date: hasOwn(body, "contract_date") ? (clean(body.contract_date) || null) : (current?.contract_date ?? null),
     address: hasOwn(body, "address") ? (clean(body.address) || null) : (current?.address ?? null),
-    delivery_location_name: hasOwn(body, "delivery_location_name") ? (clean(body.delivery_location_name) || null) : (current?.delivery_location_name ?? null),
-    delivery_location_address: hasOwn(body, "delivery_location_address") ? (clean(body.delivery_location_address) || null) : (current?.delivery_location_address ?? null),
+    delivery_location_name: campChanged&&!arrival?null:hasOwn(body,"delivery_location_name")?(clean(body.delivery_location_name)||null):(current?.delivery_location_name??null),
+    delivery_location_address: campChanged&&!arrival?null:hasOwn(body,"delivery_location_address")?(clean(body.delivery_location_address)||null):(current?.delivery_location_address??null),
     rates: hasOwn(body, "rates") ? defaultRates(body.rates) : defaultRates(current?.rates),
     route_tip: hasOwn(body, "route_tip") ? (clean(body.route_tip) || null) : (current?.route_tip ?? null),
     route_details: hasOwn(body, "route_details") && Array.isArray(body.route_details) ? body.route_details : (Array.isArray(current?.route_details) ? current.route_details : []),
@@ -589,6 +616,7 @@ async function createRoute(request, env) {
   const body = await readJson(request);
   const record = localPayload(body, null);
   if (!record.camp || !record.route_code) throw httpError(400, "캠프와 라우트는 필수입니다.");
+  await validateArrivalCamp(env,record);
   const existing = await findLocalByRoute(env, record.camp, record.route_code);
   if (existing) throw httpError(409, "이미 등록된 캠프/라우트입니다. 기존 행을 수정해 주세요.");
   const saved = await insertLocal(env, null, {
@@ -605,6 +633,7 @@ async function updateRoute(request, env, id) {
   const body = await readJson(request);
   const record = localPayload(body, current);
   if (!record.camp || !record.route_code) throw httpError(400, "캠프와 라우트는 필수입니다.");
+  if(hasOwn(body,"arrival_camp_id")||hasOwn(body,"camp"))await validateArrivalCamp(env,record);
   const localOnlyFields = ["wave","tonest_memo"];
   const localOnlyChange = Object.keys(body || {}).length > 0 &&
     Object.keys(body || {}).every(field=>localOnlyFields.includes(field));
@@ -727,6 +756,7 @@ export default {
         const auth = await requireUser(request, env, false);
         return json(request, { profile: auth.profile, canEdit: auth.canEdit });
       }
+      if (path === "/camps" && request.method === "GET") return await listArrivalCamps(request,env);
       if (path === "/routes") {
         if (request.method === "GET") return await listRoutes(request, env, url);
         if (request.method === "POST") return await createRoute(request, env);

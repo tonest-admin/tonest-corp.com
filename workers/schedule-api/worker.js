@@ -1433,7 +1433,7 @@ async function selectRoutes(env, camp, wave) {
   });
   // NULL denotes a legacy unassigned route, visible under both shifts until
   // the operator explicitly classifies it in Route Information.
-  return adaptTenantRoutes(records.filter(row=>!row.wave||row.wave===wave));
+  return adaptTenantRoutes(records.filter(row=>!row.wave||row.wave===wave),wave);
 }
 
 async function selectSchedules(env, { camp, wave, weekStart, weekEnd }) {
@@ -1890,7 +1890,7 @@ async function tenantCampDirectory(env,camp="") {
   const rows=await env.CAMP_DIRECTORY.listCamps(camp);
   return Array.isArray(rows)?rows:[];
 }
-function adaptTenantRoutes(records) {
+function adaptTenantRoutes(records,wave=null) {
   const out=[];
   for(const r of records||[]) {
     if(r.is_active===false)continue;
@@ -1900,12 +1900,15 @@ function adaptTenantRoutes(records) {
     const parent=m?m[1]+m[2]:label;
     const common={camp:r.camp,route:m?.[1]||"",sub:m?.[2]||"",description:r.route_tip||"",memo:"",is_active:true,sort_order:out.length};
     out.push({...common,id:r.id,route_label:label,parent_route_label:parent,sub_sub:m?.[3]||""});
+    const seenChildren=new Set();
     for(const detail of Array.isArray(r.route_details)?r.route_details:[]) {
       const d=typeof detail==="string"?{route_label:detail}:detail||{};
+      if(d.is_active===false||(wave&&d.source_wave&&d.source_wave!==wave))continue;
       let child=clean(d.route_label||d.full_code||d.route_code||d.code).toUpperCase();
       if(!child&&d.sub_sub)child=parent+clean(d.sub_sub).padStart(2,"0");
       if(/^\d{1,2}$/.test(child))child=parent+child.padStart(2,"0");
-      if(!child||child===parent||!child.startsWith(parent))continue;
+      if(!child||child===parent||!child.startsWith(parent)||seenChildren.has(child))continue;
+      seenChildren.add(child);
       out.push({...common,...d,camp:r.camp,route_label:child,parent_route_label:parent,sub_sub:child.slice(parent.length),is_active:true});
     }
   }
