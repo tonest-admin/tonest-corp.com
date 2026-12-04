@@ -1537,6 +1537,59 @@
         return weekStartFromIsoWeek(year,week);
       }
       function dateLabel(iso){const d=parseIso(iso);return d?`${d.getMonth()+1}/${d.getDate()} ${DAYS[d.getDay()]}`:iso}
+      function scheduleHolidaySet(year){
+        // Published Korean calendar dates, including subsequently designated holidays.
+        // Sources: KASI annual calendar and KASA 2027 calendar announcement;
+        // MPM 2026-04-29 (Labor Day and Constitution Day reinstated).
+        const confirmed={
+          2024:"01-01 02-09 02-10 02-11 02-12 03-01 04-10 05-05 05-06 05-15 06-06 08-15 09-16 09-17 09-18 10-01 10-03 10-09 12-25",
+          2025:"01-01 01-27 01-28 01-29 01-30 03-01 03-03 05-05 05-06 06-03 06-06 08-15 10-03 10-05 10-06 10-07 10-08 10-09 12-25",
+          2026:"01-01 02-16 02-17 02-18 03-01 03-02 05-01 05-05 05-24 05-25 06-03 06-06 07-17 08-15 08-17 09-24 09-25 09-26 10-03 10-05 10-09 12-25",
+          2027:"01-01 02-06 02-07 02-08 02-09 03-01 05-01 05-03 05-05 05-13 06-06 07-17 07-19 08-15 08-16 09-14 09-15 09-16 10-03 10-04 10-09 10-11 12-25 12-27"
+        };
+        const cached=scheduleHolidaySet.cache||(scheduleHolidaySet.cache=new Map());
+        if(cached.has(year))return cached.get(year);
+        if(confirmed[year]){
+          const dates=new Set(confirmed[year].split(" ").map(md=>year+"-"+md));
+          cached.set(year,dates);return dates;
+        }
+        // Recurring holidays for other years. One-off holidays/elections need
+        // the published annual calendar; never depend on a live external API.
+        const fixed=["01-01","03-01","05-05","06-06","08-15","10-03","10-09","12-25"];
+        if(year>=2026)fixed.push("05-01","07-17");
+        const groups=fixed.map(md=>({dates:[year+"-"+md],substitute:
+          !["01-01","06-06"].includes(md)&&(md!=="12-25"||year>=2023)&&year>=2022?"weekend":"none"}));
+        try{
+          const lunar=new Intl.DateTimeFormat("en-u-ca-dangi",{month:"numeric",day:"numeric",timeZone:"Asia/Seoul"});
+          if(lunar.resolvedOptions().calendar==="dangi"){
+            for(let d=new Date(Date.UTC(year,0,1,3));d.getUTCFullYear()===year;d.setUTCDate(d.getUTCDate()+1)){
+              const parts=Object.fromEntries(lunar.formatToParts(d).map(p=>[p.type,p.value]));
+              const iso=d.toISOString().slice(0,10);
+              const shift=n=>new Date(d.getTime()+n*86400000).toISOString().slice(0,10);
+              if(parts.month==="1"&&parts.day==="1")groups.push({dates:[shift(-1),iso,shift(1)],substitute:year>=2014?"sunday":"none"});
+              if(parts.month==="4"&&parts.day==="8")groups.push({dates:[iso],substitute:year>=2023?"weekend":"none"});
+              if(parts.month==="8"&&parts.day==="15")groups.push({dates:[shift(-1),iso,shift(1)],substitute:year>=2014?"sunday":"none"});
+            }
+          }
+        }catch(e){/* Fixed dates and Sundays remain usable on older browsers. */}
+        const dates=new Set(groups.flatMap(g=>g.dates));
+        const counts=new Map();
+        for(const group of groups)for(const day of group.dates)counts.set(day,(counts.get(day)||0)+1);
+        const weekday=day=>new Date(day+"T12:00:00Z").getUTCDay();
+        for(const group of groups.sort((a,b)=>a.dates[0].localeCompare(b.dates[0]))){
+          if(group.substitute==="none")continue;
+          const overlap=group.dates.some(day=>weekday(day)===0||(group.substitute==="weekend"&&weekday(day)===6)||(counts.get(day)>1));
+          if(!overlap)continue;
+          let next=new Date(group.dates.at(-1)+"T12:00:00Z");
+          do{next.setUTCDate(next.getUTCDate()+1)}while(next.getUTCDay()===0||next.getUTCDay()===6||dates.has(next.toISOString().slice(0,10)));
+          dates.add(next.toISOString().slice(0,10));
+        }
+        cached.set(year,dates);return dates;
+      }
+      function isScheduleRedDay(iso){
+        const date=parseIso(iso);
+        return !!date&&(date.getDay()===0||scheduleHolidaySet(date.getFullYear()).has(iso));
+      }
       function mdLabel(iso){const d=parseIso(iso);return d?`${d.getMonth()+1}/${d.getDate()}`:iso}
       function weekRangeLabel(){return state.weekDates.length?`${mdLabel(state.weekDates[0])} ~ ${mdLabel(state.weekDates[6])}`:"-"}
       function fullWeekOptionLabel(startIso){
@@ -3071,7 +3124,7 @@
           const codesShown=[...codes].sort((a,b)=>isOffRoute(a)?-1:isOffRoute(b)?1:sortText(a,b))
             .filter(label=>!query||label.includes(query)||state.weekDates.some(d=>
               (assigned.get(d+"||"+label)||"").toUpperCase().includes(query)));
-          const dayHeads=state.weekDates.map(d=>"<th>"+esc(dateLabel(d))+"</th>").join("");
+          const dayHeads=state.weekDates.map(d=>'<th class="'+(isScheduleRedDay(d)?"sun":"")+'">'+esc(dateLabel(d))+"</th>").join("");
           const body=codesShown.map(label=>{
             const cells=state.weekDates.map(d=>"<td class=\"multiCell\">"+
               esc(assigned.get(d+"||"+label)||"—")+"</td>").join("");
@@ -3238,7 +3291,7 @@
                 <th>Camp</th>
                 <th class="routeHead">Route</th>
                 ${state.weekDates.map((d,i)=>`
-                  <th class="${i===0?"sun":""}">
+                  <th class="${isScheduleRedDay(d)?"sun":""}">
                     <div class="dayHeader">
                       <div>${esc(dateLabel(d))}</div>
                       <div class="dayActions">

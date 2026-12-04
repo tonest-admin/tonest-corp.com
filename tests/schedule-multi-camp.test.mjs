@@ -140,3 +140,18 @@ test('account lookup has bounded request time and clears its timeout',()=>{
  assert.match(text,/signal:controller.signal/);
  assert.match(text,/clearTimeout\(deadline\)/);
 });
+
+test('Sunday and official Korean holidays share the red date header in every camp view',()=>{
+ const {isScheduleRedDay}=build(['scheduleHolidaySet','isScheduleRedDay'],{
+  parseIso:iso=>/^\d{4}-\d{2}-\d{2}$/.test(iso)?new Date(...iso.split('-').map((x,i)=>Number(x)-(i===1?1:0))):null
+ });
+ for(const date of ['2026-11-29','2026-12-25','2026-02-16','2026-03-02','2026-05-01','2026-05-25','2026-06-03','2026-07-17','2026-08-17','2026-09-26','2027-02-09','2027-05-03','2027-07-19','2027-12-27','2025-01-27','2025-06-03']){
+  assert.equal(isScheduleRedDay(date),true,date);
+ }
+ for(const date of ['2026-12-04','2026-12-05','2026-09-28','2025-07-17','2027-06-07']){
+  assert.equal(isScheduleRedDay(date),false,date);
+ }
+ assert.match(src.get('renderMultiCamp'),/isScheduleRedDay\(d\)/);
+ assert.match(src.get('renderTable'),/isScheduleRedDay\(d\)/);
+ assert.match(page,/\.scheduleTable th\.sun\{color:#dc2626!important;/);
+});
