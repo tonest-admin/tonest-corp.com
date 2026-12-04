@@ -1507,34 +1507,33 @@
       function daysBetween(a,b){const da=parseIso(a),db=parseIso(b);if(!da||!db)return 0;return Math.round((da-db)/86400000)}
       function sundayOf(iso){const d=parseIso(iso)||new Date();d.setDate(d.getDate()-d.getDay());return toIso(d)}
       function weekDatesFromStart(startIso){return Array.from({length:7},(_,i)=>addDays(startIso,i))}
+      // META calendar: Sunday through Saturday, week 1 contains January 1.
+      // Keep legacy function/property names for existing callers; these are
+      // display/selection week numbers, not the DB's date-derived ISO fields.
       function isoWeekInfoFromMondayRef(startIso){
-        const sunday=parseIso(startIso)||new Date();
-        const ref=new Date(sunday);ref.setDate(ref.getDate()+1);
-        const target=new Date(Date.UTC(ref.getFullYear(),ref.getMonth(),ref.getDate()));
-        const dayNum=target.getUTCDay()||7;
-        target.setUTCDate(target.getUTCDate()+4-dayNum);
-        const isoYear=target.getUTCFullYear();
-        const yearStart=new Date(Date.UTC(isoYear,0,1));
-        const isoWeek=Math.ceil((((target-yearStart)/86400000)+1)/7);
+        const sunday=parseIso(sundayOf(startIso));
+        const start=Date.UTC(sunday.getFullYear(),sunday.getMonth(),sunday.getDate());
+        const isoYear=new Date(start+6*86400000).getUTCFullYear();
+        const jan1=new Date(Date.UTC(isoYear,0,1));
+        const first=jan1.getTime()-jan1.getUTCDay()*86400000;
+        const isoWeek=1+Math.floor((start-first)/(7*86400000));
         return {isoYear,isoWeek,weekLabel:`${isoYear} - ${isoWeek}W`};
       }
       function weekStartFromIsoWeek(isoYear,isoWeek){
-        const jan4=new Date(Date.UTC(isoYear,0,4));
-        const jan4Day=jan4.getUTCDay()||7;
-        const monday=new Date(jan4);
-        monday.setUTCDate(jan4.getUTCDate()-jan4Day+1+(isoWeek-1)*7);
-        const sunday=new Date(monday);
-        sunday.setUTCDate(monday.getUTCDate()-1);
-        return toIso(new Date(sunday.getUTCFullYear(),sunday.getUTCMonth(),sunday.getUTCDate()));
+        if(!Number.isInteger(isoYear)||isoYear<1000||isoYear>9998||!Number.isInteger(isoWeek)||isoWeek<1)return "";
+        const jan1=new Date(Date.UTC(isoYear,0,1));
+        const nextJan1=new Date(Date.UTC(isoYear+1,0,1));
+        const first=jan1.getTime()-jan1.getUTCDay()*86400000;
+        const nextFirst=nextJan1.getTime()-nextJan1.getUTCDay()*86400000;
+        const start=first+(isoWeek-1)*7*86400000;
+        if(start>=nextFirst)return "";
+        return new Date(start).toISOString().slice(0,10);
       }
       function parseWeekLabelInput(v){
         const raw=clean(v).toUpperCase();
-        const m=raw.match(/^(20\d{2})\s*[-./년\s]*\s*(\d{1,2})\s*W?$/) || raw.match(/^(20\d{2})\s*-\s*(\d{1,2})W$/);
+        const m=raw.match(/^(20\d{2})\s*[-./년\s]*\s*W?\s*(\d{1,2})\s*W?$/);
         if(!m)return "";
-        const year=Number(m[1]);
-        const week=Number(m[2]);
-        if(!year||!week||week<1||week>53)return "";
-        return weekStartFromIsoWeek(year,week);
+        return weekStartFromIsoWeek(Number(m[1]),Number(m[2]));
       }
       function dateLabel(iso){const d=parseIso(iso);return d?`${d.getMonth()+1}/${d.getDate()} ${DAYS[d.getDay()]}`:iso}
       function scheduleHolidaySet(year){
@@ -1665,7 +1664,14 @@
         let m=raw.match(/^(20\d{2})[-./년\s]+(\d{1,2})[-./월\s]+(\d{1,2})/);
         if(m) return toIso(new Date(Number(m[1]),Number(m[2])-1,Number(m[3])));
         m=raw.match(/^(\d{1,2})[-./\s]+(\d{1,2})$/);
-        if(m) return toIso(new Date(state.isoYear || new Date().getFullYear(),Number(m[1])-1,Number(m[2])));
+        if(m){
+          // The first META week of a year may include December dates of the
+          // previous calendar year. Resolve short dates against the visible week.
+          const month=Number(m[1]),day=Number(m[2]);
+          const inWeek=(state.weekDates||[]).find(iso=>{const d=parseIso(iso);return d&&d.getMonth()+1===month&&d.getDate()===day});
+          if(inWeek)return inWeek;
+          return toIso(new Date(state.isoYear||new Date().getFullYear(),month-1,day));
+        }
         const d=new Date(raw);
         return Number.isNaN(d.getTime()) ? "" : toIso(d);
       }
@@ -4211,7 +4217,9 @@
         const input=prompt("불러올 기준 주차를 입력하세요.\n예: 2026 - 20W 또는 2026-05-10\n해당 주차 데이터를 현재 주차에 덮어씁니다.",fullWeekOptionLabel(defaultSource).replace(/\s*\(.+\)$/,""));
         if(input===null)return;
 
-        const sourceWeekStart=parseWeekLabelInput(input) || sundayOf(normalizeDateInput(input));
+        const weekLike=/^20\d{2}\s*[-./년\s]*\s*W?\s*\d{1,2}\s*W?$/i.test(clean(input));
+        const sourceDate=weekLike?"":normalizeDateInput(input);
+        const sourceWeekStart=parseWeekLabelInput(input)||(sourceDate?sundayOf(sourceDate):"");
         if(!sourceWeekStart){alert("주차 또는 날짜 형식을 인식하지 못했습니다.");return}
 
         if(sourceWeekStart===state.weekStart){

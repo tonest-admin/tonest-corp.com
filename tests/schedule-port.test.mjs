@@ -63,7 +63,7 @@ test('source parity: original schedule UI functions preserved after branding',()
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
  // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
- const intentionallyAdapted=new Set(['applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
+ const intentionallyAdapted=new Set(['isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
@@ -229,3 +229,23 @@ test('blank row predicate unchanged and save request includes auto-off scope',()
 });
 
 test('off-duty color change preserves pale red on board and image',()=>{const f=sourceFunctions(page,'      ');assert.match(f.get('applyInputVisual'),/isOff\?"#fee2e2"/);assert.match(f.get('copyImage'),/off\?"#fee2e2"/);});
+
+test('META Sunday-based weeks roll over at the week containing January 1',()=>{
+ const f=sourceFunctions(page,'      ');
+ const names=['toIso','parseIso','sundayOf','isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput'];
+ const state={isoYear:2027,weekDates:['2026-12-27','2026-12-28','2026-12-29','2026-12-30','2026-12-31','2027-01-01','2027-01-02']};
+ const fn=new Function('clean','state',names.map(n=>f.get(n)).join('\n')+'\nreturn {'+names.join(',')+'};')(v=>String(v??'').trim(),state);
+ for(const [date,year,week] of [['2026-11-29',2026,49],['2026-12-13',2026,51],['2026-12-20',2026,52],['2026-12-27',2027,1],['2027-01-02',2027,1],['2027-01-03',2027,2],['2025-12-28',2026,1],['2024-12-29',2025,1],['2022-12-25',2022,53]]){
+  const result=fn.isoWeekInfoFromMondayRef(date);
+  assert.equal(result.isoYear,year,date);
+  assert.equal(result.isoWeek,week,date);
+  assert.equal(fn.weekStartFromIsoWeek(year,week),fn.sundayOf(date),date);
+ }
+ assert.equal(fn.parseWeekLabelInput('2026 - 53W'),'');
+ assert.equal(fn.parseWeekLabelInput('2027 - 1W'),'2026-12-27');
+ assert.equal(fn.parseWeekLabelInput('2027-W01'),'2026-12-27');
+ assert.equal(fn.parseWeekLabelInput('2027 - 2W'),'2027-01-03');
+ assert.equal(fn.normalizeDateInput('12/27'),'2026-12-27');
+ assert.equal(fn.normalizeDateInput('1/2'),'2027-01-02');
+ assert.match(f.get('importWeek'),/sourceDate\?sundayOf\(sourceDate\):""/);
+});
