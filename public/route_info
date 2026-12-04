@@ -38,7 +38,11 @@ button{cursor:pointer}
 .filter{height:36px;padding:0 9px;border:1px solid var(--line2);border-radius:10px;background:#fff;font-size:12px;font-weight:850}.helper{color:#526663;font-size:10.5px;font-weight:800}
 .sheetWrap{min-height:0;overflow:auto;border:1px solid var(--line);border-radius:16px;background:#eef5f3;box-shadow:var(--shadow)}
 .sheetInner{min-width:2520px}table{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed}th,td{border-right:1px solid #d9e4e2;border-bottom:1px solid #d9e4e2}th:first-child,td:first-child{border-left:1px solid #d9e4e2}
-thead th{position:sticky;top:0;z-index:5;height:42px;padding:7px 6px;background:#e2efed;color:#162b29;text-align:center;font-size:12px;font-weight:950;white-space:nowrap}
+thead th{height:42px;padding:7px 6px;background:#e2efed;color:#162b29;text-align:center;font-size:12px;font-weight:950;white-space:nowrap}
+/* Keep the entire two-row header together, including rowspan/colspan cells. */
+.sheetInner>table>thead{position:sticky;top:0;z-index:20;background:#e2efed}
+.sheetInner>table>thead th{position:static;background-clip:padding-box}
+.sheetInner>table>thead tr:last-child th,.sheetInner>table>thead th[rowspan]{border-bottom:1px solid #bccbc8}
 tbody td{padding:0;background:#fff;vertical-align:middle}tbody tr:nth-child(even) td{background:#fbfefd}tbody tr.dirty td{background:#f3fbfa}tbody tr.newRow td{background:#effcf3!important}
 .cellInput,.cellSelect,.cellTextarea{width:100%;min-height:44px;border:0;outline:0;background:transparent;padding:8px 7px;color:#101d1b;font-size:12px;font-weight:800}.cellTextarea{height:44px;resize:none;overflow:hidden;line-height:1.35}.cellInput:disabled,.cellSelect:disabled,.cellTextarea:disabled{opacity:1;color:#334946;cursor:default;background:#f7faf9}
 .roCell{min-height:44px;display:flex;align-items:center;padding:7px;color:#334946;font-size:11.5px;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.center{justify-content:center;text-align:center}.right{justify-content:flex-end;text-align:right}
