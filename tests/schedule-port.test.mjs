@@ -37,6 +37,8 @@ async function scenario(fn,options={}){
   if(url.pathname==='/rest/v1/tonest_route_info')return Response.json(routes);
   if(url.pathname==='/rest/v1/tonest_info')return Response.json([{pk_id:1,person_name:'기사테스트',coupang_id:'driver-test',camp_code:'대구3',wave:'야간',position_title:'기사',is_resigned:false}]);
   if(url.pathname==='/rest/v1/tonest_schedule_update_status')return Response.json([]);
+  if(url.pathname==='/rest/v1/tonest_schedule_meta_state')return Response.json(options.metaScopes||[]);
+  if(url.pathname==='/rest/v1/rpc/tn_mark_schedule_meta_uploaded')return Response.json(true);
   if(url.pathname==='/rest/v1/tonest_schedule'){
    if(method==='GET')return Response.json(rows);
    if(method==='DELETE')return new Response('[]',{headers:{'content-range':'*/1','content-type':'application/json'}});
@@ -63,12 +65,12 @@ test('source parity: original schedule UI functions preserved after branding',()
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
  // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
- const intentionallyAdapted=new Set(['isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
+ const intentionallyAdapted=new Set(['isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates','apiFetch','uploadMetaWorkbook','saveMultiCampSchedules','exportMultiCampMetaExcel','uploadMultiCampMeta']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
  assert(parity.worker_functions_same_after_branding>=65);
- const intentionallyAdapted=new Set(['nativeMetaScheduleRows','json','prepareNativeMetaTransfer']);
+ const intentionallyAdapted=new Set(['nativeMetaScheduleRows','json','prepareNativeMetaTransfer','readMetaUploadForm']);
  for(const [name,hash] of Object.entries(parity.worker_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(functions.get(name)),hash,name);
  for(const name of ['getMetaCurrentSchedule','uploadMetaScheduleExcel','continueMetaScheduleUpload','getMetaWorkflowStatus','saveScheduleRows','nativeMetaScheduleRows'])assert(functions.has(name),name);
  for(const name of ['uploadMetaScheduleForDate','uploadMetaSchedulesForDates','verifyMetaScheduleState','buildMetaUploadWorkbook','collapseUniformChildSchedulesForDisplay'])assert(parity.front_unchanged_functions[name],name);
@@ -249,3 +251,16 @@ test('META Sunday-based weeks roll over at the week containing January 1',()=>{
  assert.equal(fn.normalizeDateInput('1/2'),'2027-01-02');
  assert.match(f.get('importWeek'),/sourceDate\?sundayOf\(sourceDate\):""/);
 });
+
+// The API reads state before and after schedule rows, and refuses stale confirmation.
+test('META week exposes persisted flags and per-date revision',async()=>scenario(async()=>{
+ const date='2026-11-08',revision='11111111-1111-4111-8111-111111111111';
+ const response=await scheduleWorker.fetch(request('/schedule/week?camp='+encodeURIComponent('대구3')+'&wave=WAVE1&week_start='+date),env);
+ assert.equal(response.status,200);const data=await response.json();
+ assert.equal(data.schedules[0].meta_uploaded,false);assert.equal(data.meta_sync[0].revision,revision);
+},{schedules:[{schedule_date:'2026-11-08',camp:'대구3',wave:'WAVE1',route_label:'213A',meta_uploaded:false}],metaScopes:[{schedule_date:'2026-11-08',revision:'11111111-1111-4111-8111-111111111111',removed_routes:[]}]}));
+test('META confirmation rejects stale revision without touching live registrations or marking DB',async()=>scenario(async(calls)=>{
+ const response=await scheduleWorker.fetch(request('/schedule/meta/sync-confirm','POST',{camp:'대구3',wave:'WAVE1',date:'2026-11-08',revision:'stale',workflow_id:'workflow-test-id'}),env);
+ assert.equal(response.status,200);assert.equal((await response.json()).marked,false);
+ assert(!calls.some(c=>c.url.hostname==='fly.coupang.com'||c.url.pathname.includes('/rpc/')));
+},{metaScopes:[{schedule_date:'2026-11-08',revision:'current'}]}));

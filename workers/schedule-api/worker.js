@@ -1,6 +1,7 @@
 const DEFAULT_ALLOWED_ORIGIN = "https://tonest-corp.com";
 
 const TABLE_SCHEDULE = "tonest_schedule";
+const TABLE_META_SYNC = "tonest_schedule_meta_state";
 const TABLE_ROUTE_INFO = "tonest_route_info";
 const TABLE_INFO = "tonest_info";
 const TABLE_USER_ACCESS = "user_access";
@@ -33,8 +34,8 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-04-attendance-compatible-v2",
-          capabilities: { attendance: true, auto_off: true },
+          build: "2026-12-04-meta-sync-v1",
+          capabilities: { attendance: true, auto_off: true, meta_sync: true },
           time: new Date().toISOString()
         }, 200, cors);
       }
@@ -67,6 +68,7 @@ export default {
         if (!weekStart) throw httpError(400, "week_start_required");
 
         const weekEnd = addDays(weekStart, 6);
+        const syncBefore=await readScheduleMetaState(env,{camp,wave,weekStart,weekEnd});
 
         const [routes, schedules, drivers, updateStatus] = await Promise.all([
           selectRoutes(env, camp, wave),
@@ -83,11 +85,14 @@ export default {
           })
         ]);
 
+        const syncAfter=await readScheduleMetaState(env,{camp,wave,weekStart,weekEnd});
+        const before=new Map(syncBefore.map(r=>[r.schedule_date,r.revision]));
         return json({
           ok: true,
           routes,
           schedules,
           drivers,
+          meta_sync:syncAfter.map(r=>({...r,revision:before.get(r.schedule_date)===r.revision?r.revision:null})),
           update_status: updateStatus
         }, 200, cors);
       }
@@ -238,6 +243,15 @@ export default {
         },200,cors);
       }
 
+      if (url.pathname === "/schedule/meta/sync-confirm" && request.method === "POST") {
+        requireWrite(auth);
+        const body=await readJson(request);
+        const camp=clean(body.camp),wave=normalizeWave(body.wave),date=normalizeDate(body.date);
+        const revision=clean(body.revision),workflowId=clean(body.workflow_id);
+        if(!camp||!date||!revision)throw httpError(400,"meta_sync_scope_required");
+        return json({ok:true,...await confirmScheduleMetaSync(env,{camp,wave,date,revision,workflowId})},200,cors);
+      }
+
       if (url.pathname === "/schedule/meta/current" && request.method === "GET") {
         requireWrite(auth);
 
@@ -268,6 +282,9 @@ export default {
         if (!camp) throw httpError(400, "camp_required");
         if (!metaDate) throw httpError(400, "meta_date_required");
         if (!upload.file) throw httpError(400, "file_required");
+        if (!["reset","apply"].includes(phase))throw httpError(400,"invalid_meta_phase");
+        // TO:NEST uses the selected business date for BOTH waves (no +1/-1).
+        if(upload.meta_revision)await assertScheduleMetaRevision(env,{camp,wave,date:metaDate,revision:upload.meta_revision});
 
         const result = await uploadMetaScheduleExcel(env, {
           camp,
@@ -276,6 +293,7 @@ export default {
           phase,
           file: upload.file
         });
+        if(upload.meta_revision)await recordScheduleMetaWorkflow(env,{camp,wave,date:metaDate,revision:upload.meta_revision,workflowId:result.workflow_id,phase});
 
         return json({
           ok: true,
@@ -1350,6 +1368,7 @@ async function readMetaUploadForm(request) {
     wave: clean(form.get("wave")),
     meta_date: clean(form.get("meta_date")),
     phase: clean(form.get("phase")),
+    meta_revision: clean(form.get("meta_revision")),
     file: isFileLike ? file : null
   };
 }
@@ -1446,6 +1465,44 @@ async function selectRoutes(env, camp, wave) {
   // NULL denotes a legacy unassigned route, visible under both shifts until
   // the operator explicitly classifies it in Route Information.
   return adaptTenantRoutes(records.filter(row=>!row.wave||row.wave===wave),wave);
+}
+
+async function readScheduleMetaState(env,{camp,wave,weekStart,weekEnd}){
+  return supabaseSelect(env,TABLE_META_SYNC,{select:"schedule_date,revision,removed_routes,verified_at,pending_workflow_id,pending_phase",camp:"eq."+camp,wave:"eq."+wave,and:"(schedule_date.gte."+weekStart+",schedule_date.lte."+weekEnd+")",limit:"10000"});
+}
+async function assertScheduleMetaRevision(env,{camp,wave,date,revision}){
+  const [scope]=await readScheduleMetaState(env,{camp,wave,weekStart:date,weekEnd:date});
+  if(!scope||scope.revision!==revision)throw httpError(409,"schedule_changed_reload");
+  return scope;
+}
+async function recordScheduleMetaWorkflow(env,{camp,wave,date,revision,workflowId,phase}){
+  if(!revision||!workflowId||!["reset","apply"].includes(phase))return false;
+  const rows=await supabasePatch(env,TABLE_META_SYNC,{camp:"eq."+camp,wave:"eq."+wave,schedule_date:"eq."+date,revision:"eq."+revision},{pending_workflow_id:workflowId,pending_phase:phase,verified_at:null});
+  if(!Array.isArray(rows)||rows.length!==1)throw httpError(409,"schedule_changed_during_meta_upload");
+  return true;
+}
+async function confirmScheduleMetaSync(env,{camp,wave,date,revision,workflowId}){
+  const [scope]=await readScheduleMetaState(env,{camp,wave,weekStart:date,weekEnd:date});
+  if(!scope||scope.revision!==revision)return {marked:false,reason:"schedule_changed"};
+  if(clean(scope.pending_workflow_id)!==workflowId)return {marked:false,reason:"workflow_changed"};
+  if(workflowId){
+    const result=await getMetaWorkflowStatus(env,workflowId);
+    if(!["SUCCESS","COMPLETED"].includes(clean(result.status).toUpperCase())||(result.data?.violations||[]).length)
+      return {marked:false,reason:"workflow_not_confirmed"};
+  }
+  const preview=await prepareNativeMetaTransfer(env,{camp,wave,date});
+  // TO:NEST exports explicit and implicit rest days too. Compare only PRESENT
+  // registrations, and require the APPLY workflow even for an off-only roster.
+  const expected=new Set(preview.actual_rows.filter(r=>r.status!=="휴무").map(r=>nativeMetaKey(r.id)).filter(Boolean));
+  const current=new Set(preview.reset_rows.map(r=>nativeMetaKey(r.id)).filter(Boolean));
+  if(expected.size!==current.size||[...expected].some(id=>!current.has(id)))return {marked:false,reason:"registrations_differ"};
+  if(preview.actual_rows.length&&(!workflowId||scope.pending_phase!=="apply"))return {marked:false,reason:"apply_not_confirmed"};
+  const response=await fetch(supabaseBase(env,"rpc")+"/tn_mark_schedule_meta_uploaded",{
+    method:"POST",headers:supabaseHeaders(env),body:JSON.stringify({p_date:date,p_camp:camp,p_wave:wave,p_revision:revision,p_workflow:workflowId||null})
+  });
+  if(!response.ok)throw httpError(response.status,"meta_sync_mark_failed");
+  const marked=await response.json();
+  return {marked:marked===true,reason:marked===true?null:"schedule_changed"};
 }
 
 async function selectSchedules(env, { camp, wave, weekStart, weekEnd }) {

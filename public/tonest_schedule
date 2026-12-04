@@ -1160,6 +1160,32 @@
       .metaLine{grid-column:1 / -1!important;}
     }
   </style>
+  <style id="tn-meta-sync-v1">
+    /* Inline status overlay: no new row, cell, or change to driver color. */
+    .metaScheduleCell{position:relative!important;}
+    .metaCellMarker{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);display:inline-flex;align-items:center;max-width:calc(100% - 30px);pointer-events:none;white-space:nowrap;font-size:13px;font-weight:400;line-height:1;}
+    .metaMarkerMeasure{visibility:hidden;overflow:hidden;text-overflow:clip;}
+    .metaMarkerIcon{position:absolute;left:calc(100% + 5px);top:50%;transform:translateY(-50%);display:inline-flex;align-items:center;justify-content:center;width:13px;height:13px;border:1.5px solid #c65b08;border-radius:50%;color:#c65b08;background:#fff7ed;font-size:10px;font-weight:800;line-height:1;}
+    .metaScheduleCell:focus-within .metaCellMarker{visibility:hidden;}
+    .metaDayLabel{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;}
+    .metaDayWarning{color:#b45309!important;font-size:10px!important;font-weight:700!important;}
+    #metaUploadDateModal .metaDatePending{border-color:#f59e0b!important;}
+    #metaUploadDateModal .metaDateStatus{display:inline-block;margin-left:7px;font-size:11px!important;font-weight:700!important;}
+    #metaUploadDateModal .metaDateStatus.pending{color:#b45309!important;}
+    #metaUploadDateModal .metaDateStatus.done{color:#15803d!important;}
+    #metaUploadDateModal .metaDateStatus.unknown{color:#64748b!important;}
+    .captureHost .metaCellMarker,.captureHost .metaDayWarning{display:none!important;}
+    #metaUploadDateList.metaMultiList{display:flex!important;flex-direction:column;gap:14px;max-height:62vh;overflow:auto;}
+    .metaCampGroup{border:1px solid #d8e0ee;border-radius:12px;padding:10px;background:#fff;}
+    .metaCampTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;color:#17233b;}
+    .metaCampTitle>div{display:flex;gap:5px;flex-wrap:wrap;}
+    .metaCampTitle button{border:1px solid #d8e0ee;border-radius:7px;background:#f8fafc;color:#334155;padding:5px 8px;cursor:pointer;font-size:11px;}
+    .metaCampDates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
+    .metaDayLabel{flex-wrap:wrap;gap:2px 5px}
+    .metaMarkerIcon{pointer-events:none;}
+    .export .metaCellMarker,.export .metaDayWarning{display:none!important;}
+    #metaUploadDateModal .metaCampBreakdown{display:block;margin-top:3px;white-space:normal;font-size:10px;color:#64748b;}
+  </style>
   <link rel="stylesheet" href="/tn-schedule-font.css?v=20261111" />
 
 <style id="mw-schedule-readable-font">body,button,input,select,textarea,table,td{font-weight:500!important;-webkit-font-smoothing:antialiased!important}th,.brandText h1,.boardTitle h2,strong,b{font-weight:750!important}.brandText p,.field label,.metaLine,.weekHint{font-weight:500!important}</style>
@@ -1405,7 +1431,7 @@
         camp:"",camps:[],multiCampData:[],wave:"WAVE2",
         baseDate:todayIso(),weekStart:"",weekEnd:"",weekDates:[],isoYear:0,isoWeek:0,weekLabel:"",
         routesRaw:[],routeParents:[],displayRows:[],routeLookup:new Map(),
-        schedules:[],scheduleMap:new Map(),
+        schedules:[],scheduleMap:new Map(),metaSync:[],metaSyncReady:false,
         driversRaw:[],driverAccounts:[],accountByDisplay:new Map(),accountByExportName:new Map(),accountById:new Map(),metaInfoAccountsByName:new Map(),personColorMap:new Map(),
         expanded:new Set(),dirty:new Map(),loading:false,suggestInput:null,dayClipboard:null,
         updateStatus:null,
@@ -1857,6 +1883,7 @@
         const token=data?.session?.access_token;
         if(!token){location.href=LOGIN_PATH;throw new Error("로그인 세션이 없습니다.")}
         const res=await fetch(SCHEDULE_API_BASE+path,{
+          cache:"no-store",
           ...(options||{}),
           headers:{"Content-Type":"application/json","Authorization":`Bearer ${token}`,...(options?.headers||{})}
         });
@@ -3179,6 +3206,7 @@
         if(!camps.length){alert("캠프명을 입력하세요. 예: 대구1,대구2,대구3");return false}
         state.dirty.clear();
         state.attendanceRows=null;
+        state.metaSync=[];state.metaSyncReady=false;
         state.camps=camps;
         state.camp=camps.length===1?camps[0]:"";
         state.wave=(camps.length===1?waveForCamp(state.camp):"")||normalizeWave(els.waveSelect.value);
@@ -3199,6 +3227,8 @@
           const [json,attendanceRows]=await Promise.all([apiFetch("/schedule/week?"+params.toString()),fetchAttendanceWeek(true)]);
           state.attendanceRows=attendanceRows;
 
+          state.metaSync=Array.isArray(json.meta_sync)?json.meta_sync:[];
+          state.metaSyncReady=Array.isArray(json.meta_sync);
           state.routesRaw=json.routes||[];
           state.schedules=(json.schedules||[]).map(r=>({...r,wave:normalizeWave(r.wave),route_label:normalizeRouteLabel(r.route_label)}));
           state.driversRaw=(json.drivers||[]).map(normalizeDriverRow);
@@ -3300,6 +3330,7 @@
       function initMultiCampEntry(entry){
         entry.context={
           routesRaw:entry.routes,
+          metaSync:entry.metaSync||[],metaSyncReady:entry.metaSyncReady===true,
           schedules:entry.schedules.map(r=>({...r,wave:normalizeWave(r.wave),route_label:normalizeRouteLabel(r.route_label)})),
           driversRaw:entry.drivers.map(normalizeDriverRow),
           routeParents:[],displayRows:[],routeLookup:new Map(),scheduleMap:new Map(),
@@ -3352,7 +3383,7 @@
           const [groups,attendanceRows]=await Promise.all([Promise.all(state.camps.map(async camp=>{
             const params=new URLSearchParams({camp,wave:state.wave,week_start:state.weekStart});
             const j=await apiFetch("/schedule/week?"+params.toString());
-            return {camp,routes:j.routes||[],schedules:j.schedules||[],drivers:j.drivers||[],updateStatus:j.update_status||null};
+            return {camp,routes:j.routes||[],schedules:j.schedules||[],drivers:j.drivers||[],updateStatus:j.update_status||null,metaSync:j.meta_sync||[],metaSyncReady:Array.isArray(j.meta_sync)};
           })),fetchAttendanceWeek(true)]);
           state.attendanceRows=attendanceRows;
           state.multiCampData=groups;
@@ -3464,6 +3495,70 @@
         }
       }
 
+      // Persisted flags, never guessed from the locally edited board.
+      function savedMetaPendingRoutes(date,schedules=state.schedules,syncRows=state.metaSync){
+        const routes=new Set((schedules||[]).filter(r=>r.schedule_date===date&&r.meta_uploaded===false).map(r=>normalizeRouteLabel(r.route_label)));
+        const sync=(syncRows||[]).find(r=>r.schedule_date===date);
+        for(const route of sync?.removed_routes||[])routes.add(normalizeRouteLabel(route));
+        return routes;
+      }
+      function metaDayStatus(date,schedules=state.schedules,syncRows=state.metaSync,ready=state.metaSyncReady){
+        const routes=savedMetaPendingRoutes(date,schedules,syncRows);
+        const sync=(syncRows||[]).find(r=>r.schedule_date===date);
+        const rows=(schedules||[]).filter(r=>r.schedule_date===date);
+        if(routes.size||sync?.pending_workflow_id)return {kind:"pending",count:routes.size,label:"업데이트 필요"};
+        if(!ready||(sync&&!sync.revision))return {kind:"unknown",count:0,label:"전송 상태 확인 필요"};
+        if(sync?.verified_at||rows.length&&rows.every(r=>r.meta_uploaded===true))return {kind:"done",count:0,label:"전송 완료"};
+        return {kind:"unknown",count:0,label:rows.length?"전송 이력 미확인":"등록 없음"};
+      }
+      function metaCellPending(date,row){
+        const routes=savedMetaPendingRoutes(date);
+        if(routes.has(normalizeRouteLabel(row.label)))return true;
+        // Keep a warning visible when an affected child is collapsed.
+        return row.type==="parent"&&!state.expanded.has(row.key)&&(row.children||[]).some(c=>routes.has(normalizeRouteLabel(c.label)));
+      }
+      function metaCellIndicator(value){
+        return '<span class="metaCellMarker" title="META 업데이트 필요" aria-label="META 업데이트 필요"><span class="metaMarkerMeasure">'+esc(value||"-")+'</span><span class="metaMarkerIcon">!</span></span>';
+      }
+      function metaScopeFor(camp,date){
+        const ctx=multipleCampMode()?state.multiCampData.find(e=>e.camp===camp)?.context:state;
+        return {ready:ctx?.metaSyncReady===true,scope:ctx?.metaSync?.find(r=>r.schedule_date===date)||null};
+      }
+      function requireMetaRevision(camp,date){
+        const {ready,scope}=metaScopeFor(camp,date);
+        if(!ready||(scope&&!scope.revision))throw Error("META 전송 상태를 확인하지 못했습니다. 다시 불러온 뒤 전송해주세요.");
+        return scope?.revision||"";
+      }
+      function metaUploadDayStatus(date){
+        if(!multipleCampMode())return metaDayStatus(date);
+        const statuses=state.multiCampData.map(e=>({camp:e.camp,...metaDayStatus(date,e.context.schedules,e.context.metaSync,e.context.metaSyncReady)}));
+        const pending=statuses.filter(s=>s.kind==="pending"),done=statuses.filter(s=>s.kind==="done");
+        const count=pending.reduce((n,s)=>n+s.count,0);
+        return {kind:pending.length?"pending":done.length&&statuses.every(s=>s.kind==="done"||s.label==="등록 없음")?"done":"unknown",
+          count,label:pending.length?"업데이트 필요":done.length&&statuses.every(s=>s.kind==="done"||s.label==="등록 없음")?"전송 완료":"전송 이력 미확인",
+          detail:statuses.map(s=>s.camp+" "+s.label+(s.count?" "+s.count+"건":"")).join(" · ")};
+      }
+      async function confirmMetaSyncAfterUpload(camp,wave,date,revision,workflowId){
+        // An entirely unplanned date has no tracked rows or removed routes.
+        if(!revision)return true;
+        const result=await apiFetch("/schedule/meta/sync-confirm",{method:"POST",body:JSON.stringify({camp,wave,date,revision,workflow_id:workflowId||""})});
+        if(!result.marked)throw Error("META 업로드 후 완료 상태를 확정하지 못했습니다 ("+(result.reason||"unknown")+"). 실제 등록을 확인하고 다시 전송해주세요.");
+        return true;
+      }
+      async function refreshSavedMetaBoard(){
+        // Both single and multi-camp views rebuild from the persisted server rows.
+        // No optimistic merge of the save payload and no stale local flags.
+        if(state.dirty.size)return false;
+        const ok=await loadAll();
+        if(!ok){
+          state.metaSyncReady=false;
+          for(const e of state.multiCampData||[])if(e.context)e.context.metaSyncReady=false;
+          if(els.btnMetaUpload)els.btnMetaUpload.disabled=true;
+          setStatus("DB 반영 후 화면 재조회 실패: 불러오기를 눌러 최신 상태를 확인해주세요.");
+        }
+        return ok;
+      }
+
       function renderTable(){
         if(!state.routeParents.length){
           els.tableHost.innerHTML=`<div class="emptyBoard">조회된 라우트가 없습니다.<br>Camp명이 maroowell_route_info.camp 값과 같은지 확인하세요.</div>`;
@@ -3490,7 +3585,7 @@
                 ${state.weekDates.map((d,i)=>`
                   <th class="${isScheduleRedDay(d)?"sun":""}">
                     <div class="dayHeader">
-                      <div>${esc(dateLabel(d))}</div>
+                      <div class="metaDayLabel">${esc(dateLabel(d))}${metaDayStatus(d).kind==="pending"?'<span class="metaDayWarning" title="META 업데이트 필요">업데이트 필요</span>':""}</div>
                       ${scoped?"":`<div class="dayActions">
                         <button class="dayBtn share" type="button" data-day-action="share" data-date="${esc(d)}">공유</button>
                         <button class="dayBtn copy" type="button" data-day-action="copy" data-date="${esc(d)}">복사</button>
@@ -3557,7 +3652,7 @@
                   : cellTitle(rawVal);
 
             html+=`
-              <td>
+              <td class="metaScheduleCell">
                 <input
                   class="cellEdit ${has?"hasValue":""} ${dirty&&!locked?"dirty":""} ${conflict?"offConflict":""} ${parentLocked?"parentLocked":""} ${childLocked?"childLocked":""}"
                   style="${!locked&&has&&!conflict?`background:${bg}!important;color:${color}!important;`:""}"
@@ -3572,6 +3667,7 @@
                   ${isOff&&Array.isArray(state.attendanceRows)&&date>=attendanceToday()?"readonly":""}
                   title="${esc(isOff&&Array.isArray(state.attendanceRows)&&date>=attendanceToday()?"기사정보 및 전체 캠프 배정 기준 자동 휴무":title)}"
                 />
+                ${metaCellPending(date,row)?metaCellIndicator(val):""}
               </td>
             `;
           });
@@ -4147,20 +4243,12 @@
           const committed=Array.isArray(result.committed_rows)?result.committed_rows:payload;
           if(Number(result.skipped||0)>0||Number(result.saved||0)!==committed.length)
             throw new Error("일부 저장이 확인되지 않았습니다. 변경사항을 유지합니다. 다시 저장해주세요.");
-          for(const entry of state.multiCampData){
-            withMultiCamp(entry,()=>{
-              const merged=new Map(state.schedules.map(r=>[scheduleKey(r.schedule_date,r.route_label),r]));
-              for(const row of committed.filter(r=>r.camp===entry.camp&&r.wave===state.wave)){
-                const key=scheduleKey(row.schedule_date,row.route_label);
-                if(row.is_active===false)merged.delete(key);else merged.set(key,row);
-              }
-              state.schedules=[...merged.values()];state.dirty.clear();makeScheduleMap();
-            });
-          }
-          if(Array.isArray(state.attendanceRows))state.attendanceRows=mergeAttendanceRows(state.attendanceRows,committed);
+          for(const entry of state.multiCampData)entry.context.dirty.clear();
+          state.dirty.clear();
           state.savingMulti=false;
-          render();
-          setState("ok","READY");setStatus("복수 캠프 저장 완료: "+committed.length+"건 (자동 휴무 포함)");
+          if(await refreshSavedMetaBoard()){
+            setState("ok","READY");setStatus("복수 캠프 저장 완료: "+committed.length+"건 (자동 휴무 포함)");
+          }
         }catch(e){
           console.error(e);setState("err","ERROR");setStatus("저장 실패: "+(e?.message||e));alert("저장 실패: "+(e?.message||e));
         }finally{
@@ -4197,9 +4285,10 @@
         try{
           const result=await saveScheduleRowsDirect(dirtyItems);
           state.dirty.clear();
-          await loadAll();
-          setState("ok","READY");
-          setStatus(`저장 완료: ${result.saved||dirtyItems.length}건`);
+          if(await refreshSavedMetaBoard()){
+            setState("ok","READY");
+            setStatus(`저장 완료: ${result.saved||dirtyItems.length}건`);
+          }
         }catch(e){
           console.error(e);
           setState("err","ERROR");
@@ -4827,10 +4916,12 @@
         els.metaUploadDateList.innerHTML=state.weekDates.map(date=>{
           const metaDate=metaUploadDateForScheduleDate(date);
           const count=countMetaRowsForScheduleDate(date);
+          const status=metaUploadDayStatus(date);
           return `
-            <button class="excelDateOption" type="button" data-date="${esc(date)}" aria-pressed="false">
-              ${esc(dateLabel(date))}
+            <button class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" type="button" data-date="${esc(date)}" aria-pressed="false">
+              ${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span>
               <small>메타 업무일 ${esc(mdLabel(metaDate))} · 출근 ${count.toLocaleString("ko-KR")}명</small>
+              ${status.detail?`<small class="metaCampBreakdown">${esc(status.detail)}</small>`:""}
             </button>
           `;
         }).join("");
@@ -4905,12 +4996,13 @@
         return new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
       }
 
-      async function uploadMetaWorkbook({wb,fileName,camp,wave,metaDate,phase}){
+      async function uploadMetaWorkbook({wb,fileName,camp,wave,metaDate,phase,revision}){
         const form=new FormData();
         form.append("camp",camp);
         form.append("wave",wave);
         form.append("meta_date",metaDate);
         form.append("phase",phase||"apply");
+        if(revision)form.append("meta_revision",revision);
         form.append("file",metaWorkbookBlob(wb),fileName);
         return apiFetchForm("/schedule/meta/upload-excel",form);
       }
@@ -5028,8 +5120,9 @@
           closeMetaUploadDatePicker();
         }
 
-        let resetCompleted=false;
+        let resetCompleted=false,resetWorkflowId="";
         try{
+          const revision=requireMetaRevision(state.camp,selectedDate);
           setStatus(`${dateLabel(selectedDate)} 메타어드민 전송 준비 중...`);
           try{
             const added=await loadAllMaroowellInfoRowsForAccountLookup();
@@ -5075,8 +5168,9 @@
             const resetUpload=await uploadMetaWorkbook({
               wb:resetWb,
               fileName:`${metaCampName(state.camp)}_${waveLabel(state.wave)}_${metaDate}_reset_off.xlsx`,
-              camp:state.camp,wave:state.wave,metaDate,phase:"reset"
+              camp:state.camp,wave:state.wave,metaDate,phase:"reset",revision
             });
+            resetWorkflowId=resetUpload.workflow_id;
             const resetResult=await pollMetaWorkflow(resetUpload.workflow_id);
             if(!metaWorkflowSucceeded(resetResult)){
               throw new Error("기존 메타 등록자 휴무 처리 실패\n"+metaWorkflowFailureText(resetResult,resetRows));
@@ -5093,6 +5187,7 @@
           }
 
           if(!actualRows.length){
+            await confirmMetaSyncAfterUpload(state.camp,state.wave,selectedDate,revision,resetWorkflowId);
             await advanceActualUpdateDate(metaDate);
             const summary=resetNeeded ? `기존 ${resetRows.length}명 전원 휴무 처리 / 신규 출근 0명` : `기존 등록 없음 / 신규 출근 0명`;
             setStatus(`메타어드민 전송 완료: ${summary}`);
@@ -5105,7 +5200,7 @@
           const actualUpload=await uploadMetaWorkbook({
             wb:actualWb,
             fileName:`${metaCampName(state.camp)}_${waveLabel(state.wave)}_${metaDate}_schedule.xlsx`,
-            camp:state.camp,wave:state.wave,metaDate,phase:"apply"
+            camp:state.camp,wave:state.wave,metaDate,phase:"apply",revision
           });
           const actualResult=await pollMetaWorkflow(actualUpload.workflow_id);
           if(!metaWorkflowSucceeded(actualResult)){
@@ -5121,6 +5216,7 @@
             rows:workingRows
           });
 
+          await confirmMetaSyncAfterUpload(state.camp,state.wave,selectedDate,revision,actualUpload.workflow_id);
           await advanceActualUpdateDate(metaDate);
           const summary=metaWorkflowSummary(actualResult);
           setStatus(`메타어드민 전송 완료: 기존 ${resetRows.length}명 정리 / 출근 ${workingRows.length}명 · 휴무 ${offRows.length}명 / ${summary}`);
@@ -5136,6 +5232,7 @@
             state.metaUploadBusy=false;
             if(els.btnMetaUpload)els.btnMetaUpload.disabled=false;
             if(els.btnMetaUploadDateRun)els.btnMetaUploadDateRun.disabled=false;
+            await refreshSavedMetaBoard();
           }
         }
       }
@@ -5162,12 +5259,15 @@
           state.attendanceRows=fresh;
           for(const date of dates)for(const entry of entries){
             const camp=entry.camp,metaDate=metaUploadDateForScheduleDate(date);
-            if(!fresh.some(r=>r.camp===camp&&r.wave===wave&&r.schedule_date===date&&r.is_active!==false&&clean(r.driver_display_name||r.driver_name))){
+            const revision=requireMetaRevision(camp,date);
+            const status=metaDayStatus(date,entry.context.schedules,entry.context.metaSync,entry.context.metaSyncReady);
+            const planned=fresh.some(r=>r.camp===camp&&r.wave===wave&&r.schedule_date===date&&r.is_active!==false&&clean(r.driver_display_name||r.driver_name));
+            if(!planned&&status.kind!=="pending"){
               skipped.push(camp+" "+date);continue;
             }
             const actual=withMultiCamp(entry,()=>collectMetaSampleRows({scheduleDates:[date]}));
-            if(!actual.length)throw Error(camp+" "+date+": 전송 가능한 기사 정보가 없습니다.");
-            plans.push({camp,wave,date,metaDate,actual,entry});
+            if(planned&&!actual.length)throw Error(camp+" "+date+": 전송 가능한 기사 정보가 없습니다.");
+            plans.push({camp,wave,date,metaDate,actual,entry,revision,workflowId:""});
           }
           if(!plans.length)throw Error("선택한 날짜에 편성된 스케줄이 없습니다.");
           // Validate every selected plan before the first upstream mutation.
@@ -5184,7 +5284,8 @@
               phase=plan.camp+" "+date+" 기존 등록 휴무 처리";setStatus(phase);
               if(plan.reset.length){
                 const wb=buildMetaUploadWorkbook(plan.reset,"휴무",plan);
-                const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_reset.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"reset"});
+                const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_reset.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"reset",revision:plan.revision});
+                plan.workflowId=job.workflow_id;
                 const result=await pollMetaWorkflow(job.workflow_id);
                 if(!metaWorkflowSucceeded(result))throw Error(metaWorkflowFailureText(result,plan.reset));
                 await verifyMetaScheduleState({...plan,rows:[]});
@@ -5192,8 +5293,10 @@
             }
             for(const plan of day){
               phase=plan.camp+" "+date+" 새 스케줄 등록";setStatus(phase);
+              if(!plan.actual.length)continue;
               const wb=buildMetaUploadWorkbook(plan.actual,META_WORK_STATUS,plan);
-              const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_schedule.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"apply"});
+              const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_schedule.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"apply",revision:plan.revision});
+              plan.workflowId=job.workflow_id;
               const result=await pollMetaWorkflow(job.workflow_id);
               if(!metaWorkflowSucceeded(result))throw Error(metaWorkflowFailureText(result,plan.actual));
             }
@@ -5201,6 +5304,7 @@
             for(const plan of day){
               phase=plan.camp+" "+date+" 최종 검증";setStatus(phase);
               await verifyMetaScheduleState({...plan,rows:plan.actual.filter(r=>r.status==="출근")});
+              await confirmMetaSyncAfterUpload(plan.camp,wave,date,plan.revision,plan.workflowId);
               const current=plan.entry.updateStatus;
               if(!current?.actual_update_date||plan.metaDate>current.actual_update_date){
                 const saved=await apiFetch("/schedule/update-status",{method:"POST",body:JSON.stringify({camp:plan.camp,wave,actual_update_date:plan.metaDate,fake_update_date:current?.fake_update_date||null})});
@@ -5216,6 +5320,7 @@
           alert("META 전송 중단: "+phase+"\n"+error.message+"\n완료: "+(done.join(", ")||"없음")+"\n이미 휴무 처리된 캠프가 있을 수 있으므로 META 실제 등록을 확인해주세요.");
         }finally{
           state.metaUploadBusy=false;els.tableHost.inert=false;els.btnLoad.disabled=false;els.btnSave.disabled=false;els.btnMetaUpload.disabled=false;
+          await refreshSavedMetaBoard();
         }
       }
       async function uploadMetaSchedulesForDates(scheduleDates){
@@ -5279,6 +5384,7 @@
           state.metaUploadBusy=false;
           if(els.btnMetaUpload)els.btnMetaUpload.disabled=false;
           if(els.btnMetaUploadDateRun)els.btnMetaUploadDateRun.disabled=false;
+          await refreshSavedMetaBoard();
         }
       }
 
@@ -5288,6 +5394,7 @@
 
         const clone=els.boardRoot.cloneNode(true);
         clone.classList.add("export");
+        clone.querySelectorAll(".metaCellMarker,.metaDayWarning").forEach(el=>el.remove());
 
         clone.querySelectorAll("input.cellEdit").forEach(input=>{
           const conflict=input.classList.contains("offConflict");
@@ -5383,6 +5490,7 @@
         state.camp="";
         state.camps=[];
         state.multiCampData=[];
+        state.metaSync=[];state.metaSyncReady=false;
         state.attendanceRows=null;
         state.wave="WAVE2";
         state.routesRaw=[];

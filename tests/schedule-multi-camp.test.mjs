@@ -249,3 +249,16 @@ test('attendance outage is isolated from ordinary week loading but strict META p
  assert.match(src.get('loadMultipleCamps'),/fetchAttendanceWeek\(true\)/);
  assert.match(src.get('renderMultiCamp'),/!Array\.isArray\(state\.attendanceRows\)/);
 });
+
+test('META pending marks are based on persisted flags and deleted routes; unchanged row stays complete',()=>{
+ const date='2026-12-04';const state={schedules:[{schedule_date:date,route_label:'213A',meta_uploaded:false},{schedule_date:date,route_label:'213B',meta_uploaded:true}],metaSync:[{schedule_date:date,revision:'r1',removed_routes:['213C']}],metaSyncReady:true,expanded:new Set()};
+ const {savedMetaPendingRoutes,metaDayStatus,metaCellPending}=build(['savedMetaPendingRoutes','metaDayStatus','metaCellPending'],{state,normalizeRouteLabel:s=>String(s).toUpperCase()});
+ assert.equal(metaDayStatus(date).kind,'pending');assert.equal(metaDayStatus(date).count,2);
+ assert.equal(metaCellPending(date,{label:'213A'}),true);assert.equal(metaCellPending(date,{label:'213B'}),false);assert.equal(metaCellPending(date,{label:'213C'}),true);
+ state.schedules[0].meta_uploaded=true;state.metaSync[0].removed_routes=[];state.metaSync[0].verified_at='2026-12-04T10:00:00Z';
+ assert.equal(metaDayStatus(date).kind,'done');assert.equal(metaCellPending(date,{label:'213A'}),false);
+});
+test('both save paths and all META paths reload persisted UI status',()=>{
+ for(const name of ['saveAll','saveMultiCampSchedules','uploadMetaScheduleForDate','uploadMultiCampMeta','uploadMetaSchedulesForDates'])assert.match(src.get(name),/await refreshSavedMetaBoard\(\)/);
+ assert.match(src.get('renderTable'),/metaCellPending\(date,row\)/);assert.match(src.get('openMetaUploadDatePicker'),/metaUploadDayStatus\(date\)/);
+});
