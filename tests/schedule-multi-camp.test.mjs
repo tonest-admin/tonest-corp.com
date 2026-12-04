@@ -61,9 +61,20 @@ function context(override={}){
    ...override};
  return {globals,state,els,downloads};
 }
-test('camp input accepts comma semicolon and newline and deduplicates',()=>{
- const {parseCampInput}=build(['parseCampInput'],{clean,campKey:v=>clean(v).replace(/\s|_/g,'').toUpperCase()});
- assert.deepEqual(Array.from(parseCampInput('대구1, 대구2;대구3\n대구1')),['대구1','대구2','대구3']);
+test('camp input accepts arbitrary Unicode separators and matches registered names',()=>{
+ const expected=['대구1','대구2','대구3','서울4','인천5'];
+ const CONFIG={camps:[...expected,'대구10','M_용인1','테스트-캠프2'].map(camp=>({camp}))};
+ const {parseCampInput}=build(['parseCampInput'],{clean,CONFIG,campKey:v=>clean(v).replace(/\s|_/g,'').toUpperCase()});
+ for(const sep of [',',' ','/',';','\t','\n','\\','|','·','ㆍ','、','，','／','；','—','_','~','!@#$%^&*+=?','()[]{}<>','🟢','　','\u00a0']){
+   assert.deepEqual(Array.from(parseCampInput([...expected,'대구1'].join(sep))),expected,sep);
+ }
+ assert.deepEqual(Array.from(parseCampInput('대구10 / 대구1')),['대구10','대구1']);
+ assert.deepEqual(Array.from(parseCampInput('대구100 대구3')),['대구100','대구3']);
+ assert.deepEqual(Array.from(parseCampInput('M_용인1 / 테스트-캠프2')),['M_용인1','테스트-캠프2']);
+ assert.deepEqual(Array.from(parseCampInput('대구１ / 대구2')),['대구1','대구2']);
+ assert.deepEqual(Array.from(parseCampInput(' / ; | ')),[]);
+ assert.match(page,/grid-template-columns:320px 82px minmax\(205px,220px\)/);
+ assert(!page.includes('multiCampHint'));
 });
 test('multi camp rows stay isolated even when route labels match and missing dates become off-duty',()=>{
  const {globals}=context();
