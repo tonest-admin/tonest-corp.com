@@ -1411,7 +1411,7 @@
         updateStatus:null,
         metaUploadBusy:false,
         metaExportBusy:false,
-        multiExportBusy:false
+        multiExportBusy:false,savingMulti:false,activeMultiCamp:null
       };
 
       const supabase = (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase)
@@ -1731,7 +1731,10 @@
       }
 
       function applyWeekStart(weekStart,shouldLoad){
+        if(state.savingMulti||state.loading)return;
         const ws=sundayOf(weekStart);
+        if(state.dirty.size&&ws!==state.weekStart&&!confirm("미저장 스케줄이 있습니다. 저장하지 않고 주차를 변경할까요?"))return;
+        if(ws===state.weekStart&&state.dirty.size)return;
         state.baseDate=ws;
         state.weekStart=ws;
         state.weekDates=weekDatesFromStart(ws);
@@ -1741,6 +1744,7 @@
         state.isoWeek=w.isoWeek;
         state.weekLabel=w.weekLabel;
         state.dirty.clear();
+        for(const entry of state.multiCampData||[])entry.context?.dirty.clear();
         closeWeekPicker();
         hideSuggest();
         els.weekButtonText.textContent=fullWeekOptionLabel(ws);
@@ -3018,11 +3022,13 @@
       }
 
       async function loadAll(){
+        if(state.loading||state.savingMulti)return false;
         if(state.dirty.size&&!confirm("미저장 스케줄 변경사항이 있습니다. 저장하지 않고 다른 캠프/주차를 불러올까요?"))return false;
         let camps;
         try{camps=validateCampInput(parseCampInput(els.campInput.value))}
         catch(e){setStatus("캠프 선택 오류: "+e.message);alert(e.message);return false}
         if(!camps.length){alert("캠프명을 입력하세요. 예: 대구1,대구2,대구3");return false}
+        state.dirty.clear();
         state.camps=camps;
         state.camp=camps.length===1?camps[0]:"";
         state.wave=(camps.length===1?waveForCamp(state.camp):"")||normalizeWave(els.waveSelect.value);
@@ -3105,40 +3111,68 @@
         return state.dirty.get(scheduleKey(date,normalized)) || state.scheduleMap.get(scheduleLookupKey(date,normalized)) || null;
       }
 
-      // Integrated read-only camp view. Every group retains its own camp identity.
-      function renderMultiCamp(){
-        const query=clean(els.searchInput.value).toUpperCase();
-        const groups=state.multiCampData.map(entry=>{
-          const assigned=new Map();
-          for(const r of entry.schedules){
-            if(r.is_active===false)continue;
-            const date=normalizeDateInput(r.schedule_date);
-            const label=normalizeRouteLabel(r.route_label);
-            const val=clean(r.driver_display_name||r.driver_name);
-            if(date&&label)assigned.set(date+"||"+label,val);
-          }
-          const codes=new Set(entry.routes.filter(r=>r.is_active!==false)
-            .map(r=>normalizeRouteLabel(r.route_label||routeBaseLabel(r.route,r.sub))).filter(Boolean));
-          for(const r of entry.schedules)if(r.is_active!==false)codes.add(normalizeRouteLabel(r.route_label));
-          codes.add(normalizeRouteLabel(OFF_ROUTE_LABEL));
-          const codesShown=[...codes].sort((a,b)=>isOffRoute(a)?-1:isOffRoute(b)?1:sortText(a,b))
-            .filter(label=>!query||label.includes(query)||state.weekDates.some(d=>
-              (assigned.get(d+"||"+label)||"").toUpperCase().includes(query)));
-          const dayHeads=state.weekDates.map(d=>'<th class="'+(isScheduleRedDay(d)?"sun":"")+'">'+esc(dateLabel(d))+"</th>").join("");
-          const body=codesShown.map(label=>{
-            const cells=state.weekDates.map(d=>"<td class=\"multiCell\">"+
-              esc(assigned.get(d+"||"+label)||"—")+"</td>").join("");
-            return "<tr><td class=\"routeCell"+(isOffRoute(label)?" off":"")+"\">"+
-              esc(label)+"</td>"+cells+"</tr>";
-          }).join("");
-          return "<section class=\"multiCampSection\"><div class=\"multiCampHeading\"><strong>"+
-            esc(entry.camp)+"</strong><span>"+esc(waveLabel(state.wave))+
-            " · 라우트 "+codesShown.length+"개 · 스케줄 "+entry.schedules.length+
-            "건</span></div><div class=\"multiCampTableWrap\"><table class=\"scheduleTable multiCampTable\">"+
-            "<thead><tr><th>라우트</th>"+dayHeads+"</tr></thead><tbody>"+body+"</tbody></table></div></section>";
+      // Each camp uses the original editable schedule renderer and account maps.
+      // Scope is synchronous: no shared state stays swapped across an await.
+      function withMultiCamp(entry,fn){
+        const ctx=entry.context;
+        if(!ctx)throw new Error("캠프 스케줄이 준비되지 않았습니다.");
+        const fields=Object.keys(ctx),previous={};
+        const previousCamp=state.camp,previousHost=els.tableHost,previousActive=state.activeMultiCamp;
+        for(const k of fields){previous[k]=state[k];state[k]=ctx[k]}
+        state.camp=entry.camp;state.activeMultiCamp=entry;
+        if(entry.host)els.tableHost=entry.host;
+        try{return fn()}
+        finally{
+          for(const k of fields){ctx[k]=state[k];state[k]=previous[k]}
+          entry.schedules=ctx.schedules;
+          state.camp=previousCamp;state.activeMultiCamp=previousActive;els.tableHost=previousHost;
+          if(!previousActive)collectMultiCampDirty();
+        }
+      }
+
+      function collectMultiCampDirty(){
+        state.dirty=new Map();
+        for(const entry of state.multiCampData||[]){
+          for(const [key,value] of entry.context?.dirty||[])state.dirty.set(key,value);
+        }
+      }
+
+      function multiCampEntryForElement(el){
+        if(state.activeMultiCamp||!multipleCampMode())return null;
+        const section=el?.closest?.("[data-multi-camp-index]");
+        return section?state.multiCampData[Number(section.dataset.multiCampIndex)]||null:null;
+      }
+
+      function initMultiCampEntry(entry){
+        entry.context={
+          routesRaw:entry.routes,
+          schedules:entry.schedules.map(r=>({...r,wave:normalizeWave(r.wave),route_label:normalizeRouteLabel(r.route_label)})),
+          driversRaw:entry.drivers.map(normalizeDriverRow),
+          routeParents:[],displayRows:[],routeLookup:new Map(),scheduleMap:new Map(),
+          driverAccounts:[],accountByDisplay:new Map(),accountByExportName:new Map(),accountById:new Map(),
+          metaInfoAccountsByName:new Map(),personColorMap:new Map(),expanded:new Set(),dirty:new Map()
+        };
+        withMultiCamp(entry,()=>{
+          buildDriverAccounts();
+          indexMaroowellInfoRows(state.driversRaw);
+          makeScheduleMap();
+          buildRoutes();
         });
-        els.tableHost.innerHTML=groups.join("")||'<div class="emptyBoard">조회된 캠프가 없습니다.</div>';
-        els.btnSave.disabled=true;
+      }
+
+      function renderMultiCamp(){
+        hideSuggest();
+        els.tableHost.innerHTML=state.multiCampData.map((entry,i)=>
+          '<section class="multiCampSection"><div class="multiCampHeading"><strong>'+esc(entry.camp)+
+          '</strong><span>'+esc(waveLabel(state.wave))+' · 라우트 '+entry.context.routeParents.filter(r=>!r.isOff).length+
+          '개 · 스케줄 '+entry.schedules.length+'건</span></div><div class="multiCampTableWrap" data-multi-camp-index="'+i+'"></div></section>'
+        ).join("")||'<div class="emptyBoard">조회된 캠프가 없습니다.</div>';
+        state.multiCampData.forEach((entry,i)=>{
+          entry.host=els.tableHost.querySelector('[data-multi-camp-index="'+i+'"]');
+          withMultiCamp(entry,()=>{buildDisplayRows();renderTable()});
+        });
+        els.btnSave.disabled=state.loading||state.savingMulti||!state.multiCampData.length;
+        // Cross-camp META transfer and bulk week overwrite remain explicitly disabled.
         els.btnMetaUpload.disabled=true;
         els.btnImportWeek.disabled=true;
       }
@@ -3148,6 +3182,7 @@
         state.dirty.clear();
         state.loading=true;
         state.multiCampData=[];
+        els.tableHost.innerHTML='<div class="emptyBoard">스케줄 데이터를 불러오는 중입니다.</div>';
         state.routesRaw=[];
         state.schedules=[];
         state.scheduleMap.clear();
@@ -3166,15 +3201,18 @@
             return {camp,routes:j.routes||[],schedules:j.schedules||[],drivers:j.drivers||[]};
           }));
           state.multiCampData=groups;
-          state.driversRaw=(groups[0]?.drivers||[]).map(normalizeDriverRow);
+          state.driversRaw=groups.flatMap(g=>g.drivers).map(normalizeDriverRow);
           buildDriverAccounts();
+          groups.forEach(initMultiCampEntry);
           render();
           setState("ok","READY");
           setStatus("통합 조회 완료: "+groups.length+"개 캠프 · 스케줄 "+
-            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 조회·엑셀 생성 전용");
+            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 셀 클릭으로 기사 배정");
           return true;
         }catch(e){
           state.multiCampData=[];
+          state.dirty.clear();
+          els.tableHost.innerHTML='<div class="emptyBoard">복수 캠프 조회 실패. 다시 불러오세요.</div>';
           setState("err","ERROR");
           setStatus("복수 캠프 조회 실패: "+(e?.message||e));
           alert("복수 캠프 조회 실패: "+(e?.message||e));
@@ -3182,10 +3220,12 @@
         }finally{
           state.loading=false;
           els.btnLoad.disabled=false;
+          els.btnSave.disabled=!state.multiCampData.length;
         }
       }
 
       function multiCampMetaRows(entry,dates){
+        if(entry.context&&!state.activeMultiCamp)return withMultiCamp(entry,()=>multiCampMetaRows(entry,dates));
         const roster=new Map(),days=new Map(),routeParent=new Map();
         for(const r of entry.routes){
           const label=normalizeRouteLabel(r.route_label||routeBaseLabel(r.route,r.sub));
@@ -3275,6 +3315,7 @@
         }
 
         const rows=state.displayRows;
+        const scoped=!!state.activeMultiCamp;
         const weekRowSpan=Math.max(rows.length,1);
 
         let html=`
@@ -3294,11 +3335,11 @@
                   <th class="${isScheduleRedDay(d)?"sun":""}">
                     <div class="dayHeader">
                       <div>${esc(dateLabel(d))}</div>
-                      <div class="dayActions">
+                      ${scoped?"":`<div class="dayActions">
                         <button class="dayBtn share" type="button" data-day-action="share" data-date="${esc(d)}">공유</button>
                         <button class="dayBtn copy" type="button" data-day-action="copy" data-date="${esc(d)}">복사</button>
                         <button class="dayBtn paste" type="button" data-day-action="paste" data-date="${esc(d)}">붙여넣기</button>
-                      </div>
+                      </div>`}
                     </div>
                   </th>
                 `).join("")}
@@ -3388,8 +3429,9 @@
           btn.addEventListener("click",e=>{
             const key=e.currentTarget.dataset.expand;
             if(!key)return;
-            if(state.expanded.has(key))state.expanded.delete(key);
-            else state.expanded.add(key);
+            const toggle=()=>{if(state.expanded.has(key))state.expanded.delete(key);else state.expanded.add(key)};
+            const entry=multiCampEntryForElement(e.currentTarget);
+            if(entry)withMultiCamp(entry,toggle);else toggle();
             render();
           });
         });
@@ -3600,7 +3642,9 @@
 
       function onCellInput(e){
         const input=e.currentTarget;
-        if(input.disabled)return;
+        if(input.disabled||state.savingMulti||state.loading)return;
+        const entry=multiCampEntryForElement(input);
+        if(entry){withMultiCamp(entry,()=>onCellInput(e));updatePills();return;}
 
         const date=input.dataset.date;
         const routeLabel=normalizeRouteLabel(input.dataset.route);
@@ -3752,6 +3796,9 @@
       }
 
       function showSuggest(input){
+        if(state.savingMulti||state.loading){hideSuggest();return;}
+        const entry=multiCampEntryForElement(input);
+        if(entry)return withMultiCamp(entry,()=>showSuggest(input));
         if(input.disabled){
           hideSuggest();
           return;
@@ -3911,8 +3958,57 @@
         };
       }
 
+      async function saveMultiCampSchedules(){
+        if(state.savingMulti||state.loading)return;
+        if(!state.multiCampData.length){alert("먼저 불러오기를 해주세요.");return}
+        if(!state.dirty.size){alert("저장할 변경사항이 없습니다.");return}
+        hideSuggest();
+        state.savingMulti=true;
+        els.tableHost.inert=true;
+        els.btnSave.disabled=true;
+        els.btnLoad.disabled=true;
+        try{
+          const payload=[];
+          for(const entry of state.multiCampData){
+            if(!entry.context.dirty.size)continue;
+            withMultiCamp(entry,()=>{
+              normalizeUniformChildrenBeforeSave();
+              for(const item of state.dirty.values()){
+                const row=makeSupabaseScheduleSaveRow(item);
+                if(row.camp!==entry.camp||row.wave!==state.wave||!state.weekDates.includes(row.schedule_date))
+                  throw new Error("캠프/주차가 일치하지 않는 배정 데이터입니다.");
+                payload.push(row);
+              }
+            });
+          }
+          if(!payload.length)throw new Error("저장할 스케줄이 없습니다.");
+          setState("warn","SAVE");setStatus("복수 캠프 저장 중: "+payload.length+"건");
+          // The existing API accepts mixed camps and keys rows by date/camp/wave/route.
+          const result=await apiFetch("/schedule/save",{method:"POST",body:JSON.stringify({rows:payload})});
+          if(Number(result.skipped||0)>0||Number(result.saved||0)!==payload.length)
+            throw new Error("일부 저장이 확인되지 않았습니다. 변경사항을 유지합니다. 다시 저장해주세요.");
+          for(const entry of state.multiCampData){
+            withMultiCamp(entry,()=>{
+              const merged=new Map(state.schedules.map(r=>[scheduleKey(r.schedule_date,r.route_label),r]));
+              for(const row of payload.filter(r=>r.camp===entry.camp)){
+                const key=scheduleKey(row.schedule_date,row.route_label);
+                if(row.is_active===false)merged.delete(key);else merged.set(key,row);
+              }
+              state.schedules=[...merged.values()];state.dirty.clear();makeScheduleMap();
+            });
+          }
+          render();
+          setState("ok","READY");setStatus("복수 캠프 저장 완료: "+payload.length+"건");
+        }catch(e){
+          console.error(e);setState("err","ERROR");setStatus("저장 실패: "+(e?.message||e));alert("저장 실패: "+(e?.message||e));
+        }finally{
+          state.savingMulti=false;els.tableHost.inert=false;els.btnLoad.disabled=false;
+          els.btnSave.disabled=!state.multiCampData.length;updatePills();
+        }
+      }
+
       async function saveAll(){
-        if(multipleCampMode()){alert("복수 캠프는 통합 조회 전용입니다. 수정·저장은 캠프 하나만 입력하세요.");return}
+        if(multipleCampMode())return saveMultiCampSchedules();
         if(!state.camp||!state.weekDates.length){alert("먼저 불러오기를 해주세요.");return}
 
         try{
@@ -4374,6 +4470,7 @@
       async function exportMetaExcel(){
         if(multipleCampMode()){
           if(!state.multiCampData.length){alert("먼저 불러오기를 해주세요.");return}
+          if(state.dirty.size||state.savingMulti){alert("변경된 스케줄을 먼저 저장해주세요.");return}
           openExcelDatePicker();return;
         }
         if(!window.XLSX){
@@ -4481,6 +4578,7 @@
         hideSuggest();
         closeExcelDatePicker();
         if(multipleCampMode()){
+          if(state.dirty.size||state.savingMulti){alert("변경된 스케줄을 먼저 저장해주세요.");return}
           try{await exportMultiCampMetaExcel(selectedDates)}
           catch(e){setStatus("엑셀 생성 실패: "+(e?.message||e));alert("엑셀 생성 실패: "+(e?.message||e))}
           return;
@@ -5028,6 +5126,8 @@
       }
 
       function resetFilters(){
+        if(state.savingMulti||state.loading)return;
+        if(state.dirty.size&&!confirm("미저장 스케줄이 있습니다. 초기화할까요?"))return;
         hideSuggest();
         els.campInput.value="";
         els.waveSelect.value="WAVE2";
@@ -5148,7 +5248,11 @@
         document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeWeekPicker();hideSuggest();closeExcelDatePicker();closeMetaUploadDatePicker()}});
         els.boardWrap?.addEventListener("scroll",hideSuggest,{passive:true});
         window.addEventListener("resize",()=>{hideSuggest();updateDateMiniLabels()});
-        els.waveSelect?.addEventListener("change",()=>{state.wave=normalizeWave(els.waveSelect.value);state.dirty.clear()});
+        els.waveSelect?.addEventListener("change",async()=>{
+          if(state.loading||state.savingMulti){els.waveSelect.value=state.wave;return}
+          if(state.camps.length){const loaded=await loadAll();if(!loaded)els.waveSelect.value=state.wave;}
+          else state.wave=normalizeWave(els.waveSelect.value);
+        });
         els.campInput?.addEventListener("input",hideSuggest);
         els.campInput?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();loadAll()}});
         // 조회는 캠프 입력 시가 아니라 명시적인 '불러오기'에서만 실행한다.

@@ -151,7 +151,31 @@ test('Sunday and official Korean holidays share the red date header in every cam
  for(const date of ['2026-12-04','2026-12-05','2026-09-28','2025-07-17','2027-06-07']){
   assert.equal(isScheduleRedDay(date),false,date);
  }
- assert.match(src.get('renderMultiCamp'),/isScheduleRedDay\(d\)/);
+ assert.match(src.get('renderMultiCamp'),/withMultiCamp\(entry,\(\)=>\{buildDisplayRows\(\);renderTable\(\)\}\)/);
  assert.match(src.get('renderTable'),/isScheduleRedDay\(d\)/);
  assert.match(page,/\.scheduleTable th\.sun\{color:#dc2626!important;/);
+});
+
+test('multi camp scoped state restores the outer context and isolates equal route codes',()=>{
+ const state={camp:'',camps:['대구1','대구2'],wave:'WAVE2',dirty:new Map(),multiCampData:[],activeMultiCamp:null};
+ const els={tableHost:{outer:true}};
+ const entryA={camp:'대구1',context:{dirty:new Map(),schedules:[],driverAccounts:['A']},host:{camp:'A'}};
+ const entryB={camp:'대구2',context:{dirty:new Map(),schedules:[],driverAccounts:['B']},host:{camp:'B'}};
+ state.multiCampData=[entryA,entryB];
+ const {withMultiCamp}=build(['withMultiCamp','collectMultiCampDirty'],{state,els});
+ withMultiCamp(entryA,()=>{assert.equal(state.camp,'대구1');assert.equal(state.driverAccounts[0],'A');state.dirty.set('2026-12-04||대구1||WAVE2||114A',{camp:state.camp,driver_name:'A'})});
+ withMultiCamp(entryB,()=>{assert.equal(state.driverAccounts[0],'B');assert.equal(state.dirty.size,0);state.dirty.set('2026-12-04||대구2||WAVE2||114A',{camp:state.camp,driver_name:'B'})});
+ assert.equal(state.camp,'');assert.equal(state.activeMultiCamp,null);assert.equal(els.tableHost.outer,true);
+ assert.equal(state.dirty.size,2);assert.equal(entryA.context.dirty.size,1);assert.equal(entryB.context.dirty.size,1);
+ assert.throws(()=>withMultiCamp(entryA,()=>{throw Error('test error')}),/test error/);
+ assert.equal(state.camp,'');assert.equal(state.dirty.size,2);
+});
+test('multi camp edit and save reuse the existing schedule input, preserve scoped keys and refuse stale export',()=>{
+ assert.match(src.get('renderMultiCamp'),/renderTable\(\)/);
+ assert.match(src.get('onCellInput'),/withMultiCamp\(entry,\(\)=>onCellInput\(e\)\)/);
+ assert.match(src.get('showSuggest'),/withMultiCamp\(entry,\(\)=>showSuggest\(input\)\)/);
+ assert.match(src.get('saveMultiCampSchedules'),/normalizeUniformChildrenBeforeSave\(\)/);
+ assert.match(src.get('saveMultiCampSchedules'),/row\.camp!==entry\.camp/);
+ assert.match(src.get('saveAll'),/return saveMultiCampSchedules\(\)/);
+ assert.match(src.get('exportMetaExcel'),/state\.dirty\.size\|\|state\.savingMulti/);
 });
