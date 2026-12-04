@@ -33,6 +33,8 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
+          build: "2026-12-04-attendance-compatible-v2",
+          capabilities: { attendance: true, auto_off: true },
           time: new Date().toISOString()
         }, 200, cors);
       }

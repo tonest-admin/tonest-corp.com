@@ -62,7 +62,8 @@ test('source parity: original schedule UI functions preserved after branding',()
  const actual=sourceFunctions(page,'      ');
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
- const intentionallyAdapted=new Set(['bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
+ // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
+ const intentionallyAdapted=new Set(['isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
@@ -208,4 +209,21 @@ test('route information UI includes wave dropdown and keeps wave-only PATCH',()=
  for(const match of front.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)){
   if(match[1].trim())new vm.Script(match[1]);
  }
+});
+
+test('attendance route is dispatched through route-info prefix, including cross-camp rows',async()=>scenario(async(calls)=>{
+ const result=await routeWorker.fetch(request('/schedule-api/schedule/attendance?week_start=2026-11-29'),env);
+ assert.equal(result.status,200);
+ const body=await result.json();
+ assert.equal(body.rows.length,2);
+ assert.deepEqual(body.rows.map(r=>r.camp),['광주1','광주2']);
+ const read=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule');
+ assert.equal(read.url.searchParams.get('and'),'(schedule_date.gte.2026-11-29,schedule_date.lte.2026-12-05)');
+ assert.equal(read.url.searchParams.get('camp'),null);
+ assert.equal(read.method,'GET');
+},{schedules:[{schedule_date:'2026-11-29',camp:'광주1',wave:'WAVE1'},{schedule_date:'2026-11-29',camp:'광주2',wave:'WAVE1'}]}));
+test('blank row predicate unchanged and save request includes auto-off scope',()=>{
+ const actual=sourceFunctions(page,'      ');
+ assert.match(actual.get('isBlankScheduleSaveRow'),/return row\?\.is_active===false && !clean\(row\?\.driver_name\) && !clean\(row\?\.driver_display_name\);/);
+ assert.match(actual.get('isBlankScheduleSaveRow'),/body:JSON\.stringify\(\{rows:payload,auto_off:autoOffSaveScope\(\)\}\)/);
 });

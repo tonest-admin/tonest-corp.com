@@ -3149,10 +3149,20 @@
       function autoOffSaveScope(){
         return Array.isArray(state.attendanceRows)?{camps:state.camps,wave:state.wave,week_start:state.weekStart}:null;
       }
-      async function fetchAttendanceWeek(){
-        const j=await apiFetch("/schedule/attendance?"+new URLSearchParams({week_start:state.weekStart}).toString());
-        if(!Array.isArray(j.rows))throw Error("전체 캠프 배정 데이터를 확인할 수 없습니다.");
-        return j.rows;
+      async function fetchAttendanceWeek(optional=false){
+        const controller=new AbortController();
+        const timeout=setTimeout(()=>controller.abort(),8000);
+        try{
+          const j=await apiFetch("/schedule/attendance?"+new URLSearchParams({week_start:state.weekStart}).toString(),{signal:controller.signal});
+          if(!Array.isArray(j.rows))throw Error("전체 캠프 배정 데이터를 확인할 수 없습니다.");
+          return j.rows;
+        }catch(error){
+          if(!optional)throw error;
+          // Frontend and Worker deploy independently. Preserve the existing
+          // board even during version skew or a temporary attendance outage.
+          console.warn("[schedule] attendance unavailable; automatic off and META transfer disabled",error);
+          return null;
+        }finally{clearTimeout(timeout)}
       }
       async function loadAll(){
         if(state.loading||state.savingMulti||state.metaUploadBusy)return false;
@@ -3180,7 +3190,7 @@
 
         try{
           const params=new URLSearchParams({camp:state.camp,wave:state.wave,week_start:state.weekStart});
-          const [json,attendanceRows]=await Promise.all([apiFetch("/schedule/week?"+params.toString()),fetchAttendanceWeek()]);
+          const [json,attendanceRows]=await Promise.all([apiFetch("/schedule/week?"+params.toString()),fetchAttendanceWeek(true)]);
           state.attendanceRows=attendanceRows;
 
           state.routesRaw=json.routes||[];
@@ -3194,8 +3204,8 @@
           buildRoutes();
           render();
 
-          setState("ok","READY");
-          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 계정 ${state.driverAccounts.length}개`);
+          setState(attendanceRows===null?"warn":"ok",attendanceRows===null?"WARN":"READY");
+          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 계정 ${state.driverAccounts.length}개${attendanceRows===null?" · 자동 휴무/META 일시 중지":""}`);
           return true;
         }catch(e){
           console.error(e);
@@ -3220,7 +3230,7 @@
           updatePills();
           return;
         }
-        els.btnMetaUpload.disabled=state.loading||state.metaUploadBusy;
+        els.btnMetaUpload.disabled=state.loading||state.metaUploadBusy||!Array.isArray(state.attendanceRows);
         els.btnImportWeek.disabled=false;
         buildDisplayRows();
         renderHeader();
@@ -3311,7 +3321,7 @@
         });
         els.btnSave.disabled=state.loading||state.savingMulti||!state.multiCampData.length;
         // META supports multiple camps; bulk week overwrite remains single-camp only.
-        els.btnMetaUpload.disabled=state.loading||state.savingMulti||state.metaUploadBusy||!state.multiCampData.length;
+        els.btnMetaUpload.disabled=state.loading||state.savingMulti||state.metaUploadBusy||!state.multiCampData.length||!Array.isArray(state.attendanceRows);
         els.btnImportWeek.disabled=true;
       }
 
@@ -3337,16 +3347,16 @@
             const params=new URLSearchParams({camp,wave:state.wave,week_start:state.weekStart});
             const j=await apiFetch("/schedule/week?"+params.toString());
             return {camp,routes:j.routes||[],schedules:j.schedules||[],drivers:j.drivers||[],updateStatus:j.update_status||null};
-          })),fetchAttendanceWeek()]);
+          })),fetchAttendanceWeek(true)]);
           state.attendanceRows=attendanceRows;
           state.multiCampData=groups;
           state.driversRaw=groups.flatMap(g=>g.drivers).map(normalizeDriverRow);
           buildDriverAccounts();
           groups.forEach(initMultiCampEntry);
           render();
-          setState("ok","READY");
+          setState(attendanceRows===null?"warn":"ok",attendanceRows===null?"WARN":"READY");
           setStatus("통합 조회 완료: "+groups.length+"개 캠프 · 스케줄 "+
-            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 셀 클릭으로 기사 배정");
+            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 셀 클릭으로 기사 배정"+(attendanceRows===null?" · 자동 휴무/META 일시 중지":""));
           return true;
         }catch(e){
           state.multiCampData=[];
@@ -3360,7 +3370,7 @@
           state.loading=false;
           els.btnLoad.disabled=false;
           els.btnSave.disabled=!state.multiCampData.length;
-          els.btnMetaUpload.disabled=!state.multiCampData.length;
+          els.btnMetaUpload.disabled=!state.multiCampData.length||!Array.isArray(state.attendanceRows);
         }
       }
 
@@ -3553,8 +3563,8 @@
                   data-row-order="${rowIndex}"
                   data-parent-key="${esc(row.parentKey||row.key||"")}"
                   ${locked?"disabled":""}
-                  ${isOff&&date>=attendanceToday()?"readonly":""}
-                  title="${esc(isOff&&date>=attendanceToday()?"기사정보 및 전체 캠프 배정 기준 자동 휴무":title)}"
+                  ${isOff&&Array.isArray(state.attendanceRows)&&date>=attendanceToday()?"readonly":""}
+                  title="${esc(isOff&&Array.isArray(state.attendanceRows)&&date>=attendanceToday()?"기사정보 및 전체 캠프 배정 기준 자동 휴무":title)}"
                 />
               </td>
             `;

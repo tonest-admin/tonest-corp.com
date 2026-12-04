@@ -236,3 +236,16 @@ test('multi META transfers reset all camps before applying and verify all before
  assert.match(src.get('openMetaUploadDatePicker'),/state\.camps\.join/);
  assert.match(src.get('uploadMetaSchedulesForDates'),/return uploadMultiCampMeta\(dates\)/);
 });
+
+test('attendance outage is isolated from ordinary week loading but strict META preflight still rejects',async()=>{
+ const state={weekStart:'2026-11-29'};
+ let cleared=0;
+ const globals={state,URLSearchParams,AbortController,setTimeout:()=>1,clearTimeout:()=>{cleared++},console:{warn:()=>{}},apiFetch:async()=>{throw Object.assign(Error('not_found'),{status:404})}};
+ const {fetchAttendanceWeek}=build(['fetchAttendanceWeek'],globals);
+ assert.equal(await fetchAttendanceWeek(true),null);
+ await assert.rejects(()=>fetchAttendanceWeek(),/not_found/);
+ assert.equal(cleared,2);
+ assert.match(src.get('loadAll'),/fetchAttendanceWeek\(true\)/);
+ assert.match(src.get('loadMultipleCamps'),/fetchAttendanceWeek\(true\)/);
+ assert.match(src.get('renderMultiCamp'),/!Array\.isArray\(state\.attendanceRows\)/);
+});
