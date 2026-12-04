@@ -34,8 +34,8 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-04-meta-sync-v1",
-          capabilities: { attendance: true, auto_off: true, meta_sync: true },
+          build: "2026-12-04-meta-night-plus-one-v2",
+          capabilities: { attendance: true, auto_off: true, meta_sync: true, night_meta_plus_one: true },
           time: new Date().toISOString()
         }, 200, cors);
       }
@@ -229,7 +229,7 @@ export default {
         const complete = present.length===expected.length;
         if (complete) {
           const last = await getUpdateStatus(env,{camp,wave});
-          if (!last?.actual_update_date || date > clean(last.actual_update_date)) {
+          if (!last?.actual_update_date || preview.meta_date > clean(last.actual_update_date)) {
             await upsertUpdateStatus(env,{
               camp,wave,actual_update_date:preview.meta_date,
               fake_update_date:last?.fake_update_date||null
@@ -283,8 +283,12 @@ export default {
         if (!metaDate) throw httpError(400, "meta_date_required");
         if (!upload.file) throw httpError(400, "file_required");
         if (!["reset","apply"].includes(phase))throw httpError(400,"invalid_meta_phase");
-        // TO:NEST uses the selected business date for BOTH waves (no +1/-1).
-        if(upload.meta_revision)await assertScheduleMetaRevision(env,{camp,wave,date:metaDate,revision:upload.meta_revision});
+        // Explicit schedule date protects against an old cached WAVE1 client
+        // sending a same-day workbook after the date convention changes.
+        const scheduleDate=normalizeDate(upload.schedule_date)||(wave==="WAVE2"?metaDate:"");
+        if(!scheduleDate||metaBusinessDate(scheduleDate,wave)!==metaDate)
+          throw httpError(409,"meta_business_date_mismatch_reload_schedule");
+        if(upload.meta_revision)await assertScheduleMetaRevision(env,{camp,wave,date:scheduleDate,revision:upload.meta_revision});
 
         const result = await uploadMetaScheduleExcel(env, {
           camp,
@@ -293,7 +297,7 @@ export default {
           phase,
           file: upload.file
         });
-        if(upload.meta_revision)await recordScheduleMetaWorkflow(env,{camp,wave,date:metaDate,revision:upload.meta_revision,workflowId:result.workflow_id,phase});
+        if(upload.meta_revision)await recordScheduleMetaWorkflow(env,{camp,wave,date:scheduleDate,revision:upload.meta_revision,workflowId:result.workflow_id,phase});
 
         return json({
           ok: true,
@@ -1366,6 +1370,7 @@ async function readMetaUploadForm(request) {
   return {
     camp: clean(form.get("camp")),
     wave: clean(form.get("wave")),
+    schedule_date: clean(form.get("schedule_date")),
     meta_date: clean(form.get("meta_date")),
     phase: clean(form.get("phase")),
     meta_revision: clean(form.get("meta_revision")),
@@ -1969,8 +1974,11 @@ function nativeMetaScheduleRows(schedules,routes,infoRows,date,metaDate){
       :{date:metaDate,name:person.name,id:person.id,status:"휴무",routes:[]};
   }).sort((a,b)=>a.name.localeCompare(b.name,"ko")||a.id.localeCompare(b.id,"en"));
 }
+function metaBusinessDate(date,wave){
+  return wave==="WAVE1"?addDays(date,1):date;
+}
 async function prepareNativeMetaTransfer(env,{camp,wave,date}){
-  const metaDate=date; // Match supplied TO:NEST business date sample.
+  const metaDate=metaBusinessDate(date,wave);
   const week=metaWeekRange(date);
   const [schedules,routes,accounts,current]=await Promise.all([
     selectSchedules(env,{camp,wave,weekStart:week.dateFrom,weekEnd:week.dateTo}),
@@ -1979,7 +1987,8 @@ async function prepareNativeMetaTransfer(env,{camp,wave,date}){
     getMetaCurrentSchedule(env,{camp,wave,date:metaDate})
   ]);
   const attendance=await selectAttendanceWeek(env,week.dateFrom);
-  const actualRows=filterCrossCampMetaOff(nativeMetaScheduleRows(schedules,routes,accounts,date,metaDate),attendance,camp,wave);
+  // Filter cross-camp attendance on the original schedule date, then shift only outgoing rows.
+  const actualRows=filterCrossCampMetaOff(nativeMetaScheduleRows(schedules,routes,accounts,date,date),attendance,camp,wave).map(r=>({...r,date:metaDate}));
   const resetRows=(current.registered_people||[]).filter(p=>clean(p?.id)).map(p=>({
     date:metaDate,name:clean(p.name)||clean(p.id),id:clean(p.id),routes:[]
   })).sort((a,b)=>a.id.localeCompare(b.id,"en"));

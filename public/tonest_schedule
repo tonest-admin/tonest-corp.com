@@ -3502,7 +3502,7 @@
         if(!rows.length)throw new Error("선택한 날짜에 엑셀 생성 대상 기사가 없습니다.");
         const headers=["업무일","벤더명","사업자등록번호","캠프명","웨이브","이름","아이디","업무상태","회전","업무라우트"];
         const aoa=[headers,...rows.map(r=>[
-          r.date,META_VENDOR_NAME,String(META_BUSINESS_NO),metaCampName(r.camp),
+          metaUploadDateForScheduleDate(r.date,wave),META_VENDOR_NAME,String(META_BUSINESS_NO),metaCampName(r.camp),
           wave,r.name,r.id,r.status,r.status==="휴무"?"":metaRotationByWave(wave),
           r.status==="휴무"?"":r.routes.join(",")
         ])];
@@ -4605,7 +4605,7 @@
             const adminRoute=adminRouteLabel(normalizedRoute);
             if(!adminRoute)continue;
 
-            const exportDate=date; // Match the supplied META business-date sample.
+            const exportDate=date; // Keep schedule date for attendance grouping; convert only when writing META XLSX.
             const groupKey=[exportDate,exportName,exportId].join("||");
 
             if(!grouped.has(groupKey)){
@@ -4726,7 +4726,7 @@
         els.excelDateList.innerHTML=dates.map(date=>{
           const pddDate=pddDateForScheduleDate(date);
           const count=countMetaRowsForScheduleDate(date);
-          const pddText=`업무일 ${mdLabel(date)}`;
+          const pddText=`메타 업무일 ${mdLabel(pddDate)}`;
           const status=metaDayStatus(date);
           return `
             <button class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" type="button" data-date="${esc(date)}" aria-pressed="false">
@@ -4813,7 +4813,7 @@
         const aoa=[
           header,
           ...rows.map(r=>[
-            r.date,
+            metaUploadDateForScheduleDate(r.date),
             META_VENDOR_NAME,
             String(META_BUSINESS_NO),
             metaCampName(state.camp),
@@ -5018,9 +5018,10 @@
         els.metaUploadDateModal.setAttribute("aria-hidden","false");
       }
 
-      function metaUploadDateForScheduleDate(scheduleDate){
+      function metaUploadDateForScheduleDate(scheduleDate,wave=state.wave){
         const date=normalizeDateInput(scheduleDate);
-        return date; // WAVE1 sample uses the selected business date.
+        // MAROOWELL parity: WAVE1 uploads the next calendar date; WAVE2 is unchanged.
+        return date&&normalizeWave(wave)==="WAVE1"?addDays(date,1):date;
       }
 
       function metaResetRowsFromCurrent(current,metaDate){
@@ -5048,7 +5049,8 @@
         const aoa=[
           header,
           ...(rows||[]).map(r=>[
-            r.date,
+            // Reset rows already contain META business dates; apply rows contain schedule dates.
+            isOff?r.date:metaUploadDateForScheduleDate(r.date,scope.wave),
             META_VENDOR_NAME,
             String(META_BUSINESS_NO),
             metaCampName(scope.camp),
@@ -5074,10 +5076,11 @@
         return new Blob([bytes],{type:"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"});
       }
 
-      async function uploadMetaWorkbook({wb,fileName,camp,wave,metaDate,phase,revision}){
+      async function uploadMetaWorkbook({wb,fileName,camp,wave,scheduleDate,metaDate,phase,revision}){
         const form=new FormData();
         form.append("camp",camp);
         form.append("wave",wave);
+        form.append("schedule_date",scheduleDate);
         form.append("meta_date",metaDate);
         form.append("phase",phase||"apply");
         if(revision)form.append("meta_revision",revision);
@@ -5246,7 +5249,7 @@
             const resetUpload=await uploadMetaWorkbook({
               wb:resetWb,
               fileName:`${metaCampName(state.camp)}_${waveLabel(state.wave)}_${metaDate}_reset_off.xlsx`,
-              camp:state.camp,wave:state.wave,metaDate,phase:"reset",revision
+              camp:state.camp,wave:state.wave,scheduleDate:selectedDate,metaDate,phase:"reset",revision
             });
             resetWorkflowId=resetUpload.workflow_id;
             const resetResult=await pollMetaWorkflow(resetUpload.workflow_id);
@@ -5278,7 +5281,7 @@
           const actualUpload=await uploadMetaWorkbook({
             wb:actualWb,
             fileName:`${metaCampName(state.camp)}_${waveLabel(state.wave)}_${metaDate}_schedule.xlsx`,
-            camp:state.camp,wave:state.wave,metaDate,phase:"apply",revision
+            camp:state.camp,wave:state.wave,scheduleDate:selectedDate,metaDate,phase:"apply",revision
           });
           const actualResult=await pollMetaWorkflow(actualUpload.workflow_id);
           if(!metaWorkflowSucceeded(actualResult)){
@@ -5367,7 +5370,7 @@
               phase=plan.camp+" "+date+" 기존 등록 휴무 처리";setStatus(phase);
               if(plan.reset.length){
                 const wb=buildMetaUploadWorkbook(plan.reset,"휴무",plan);
-                const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_reset.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"reset",revision:plan.revision});
+                const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_reset.xlsx",camp:plan.camp,wave,scheduleDate:plan.date,metaDate:plan.metaDate,phase:"reset",revision:plan.revision});
                 plan.workflowId=job.workflow_id;
                 const result=await pollMetaWorkflow(job.workflow_id);
                 if(!metaWorkflowSucceeded(result))throw Error(metaWorkflowFailureText(result,plan.reset));
@@ -5378,7 +5381,7 @@
               phase=plan.camp+" "+date+" 새 스케줄 등록";setStatus(phase);
               if(!plan.actual.length)continue;
               const wb=buildMetaUploadWorkbook(plan.actual,META_WORK_STATUS,plan);
-              const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_schedule.xlsx",camp:plan.camp,wave,metaDate:plan.metaDate,phase:"apply",revision:plan.revision});
+              const job=await uploadMetaWorkbook({wb,fileName:plan.camp+"_"+wave+"_"+date+"_schedule.xlsx",camp:plan.camp,wave,scheduleDate:plan.date,metaDate:plan.metaDate,phase:"apply",revision:plan.revision});
               plan.workflowId=job.workflow_id;
               const result=await pollMetaWorkflow(job.workflow_id);
               if(!metaWorkflowSucceeded(result))throw Error(metaWorkflowFailureText(result,plan.actual));

@@ -74,12 +74,14 @@ test('attendance and off duty for the same driver on one date are rejected',()=>
   const {collectMetaSampleRows}=evaluate(front,['collectMetaSampleRows'],ctx);
   assert.throws(()=>collectMetaSampleRows({scheduleDates:['2026-11-08']}),/출근·휴무 중복/);
 });
-test('WAVE1 and WAVE2 META dates match selected work dates',()=>{
+const addDays=(date,n)=>new Date(Date.parse(date+"T00:00:00Z")+n*86400000).toISOString().slice(0,10);
+test('WAVE1 META dates shift exactly one day and WAVE2 stays unchanged, including year boundary',()=>{
   for(const wave of ['WAVE1','WAVE2']){
     const {ctx}=frontState();
     ctx.state.wave=wave;
-    const {metaUploadDateForScheduleDate}=evaluate(front,['metaUploadDateForScheduleDate'],ctx);
-    assert.equal(metaUploadDateForScheduleDate('2026-11-08'),'2026-11-08');
+    const {metaUploadDateForScheduleDate}=evaluate(front,['metaUploadDateForScheduleDate'],{...ctx,addDays,normalizeWave:x=>x});
+    assert.equal(metaUploadDateForScheduleDate('2026-11-08'),wave==='WAVE1'?'2026-11-09':'2026-11-08');
+    assert.equal(metaUploadDateForScheduleDate('2026-12-31'),wave==='WAVE1'?'2027-01-01':'2026-12-31');
   }
 });
 test('upload XLSX Sheet0 has 10 exact columns, text business number and blank off route/rotation',()=>{
@@ -94,11 +96,12 @@ test('upload XLSX Sheet0 has 10 exact columns, text business number and blank of
       return ws;
     },
     book_append_sheet:(book,ws,name)=>book.sheets.push({ws,name})
-  }};
-  const {buildMetaUploadWorkbook}=evaluate(front,
-    ['excelDateSerial','forceMetaAdminCellTypes','buildMetaUploadWorkbook'],{
+  },writeFile:()=>{}};
+  const {buildMetaUploadWorkbook,writeMetaExcelFileForDates}=evaluate(front,
+    ['excelDateSerial','forceMetaAdminCellTypes','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','writeMetaExcelFileForDates'],{
     XLSX,window:{XLSX},state:{camp:'대구3',wave:'WAVE1'},clean,
-    normalizeDateInput:clean,metaCampName:clean,
+    normalizeDateInput:clean,metaCampName:clean,addDays,normalizeWave:x=>x,
+    excelFileDatePart:dates=>dates.join("_"),waveLabel:x=>x,
     metaRotationByWave:()=> 'D1,D2,F3',
     META_VENDOR_NAME:'주식회사 투네스트/TONET',
     META_BUSINESS_NO:'1658803281',META_WORK_STATUS:'출근'
@@ -116,12 +119,20 @@ test('upload XLSX Sheet0 has 10 exact columns, text business number and blank of
   assert.equal(ws.C2.v,'1658803281');
   assert.equal(ws.A2.t,'n');
   assert.equal(ws.A2.z,'mm-dd-yy');
+  const serial=d=>(Date.parse(d+'T00:00:00Z')-Date.UTC(1899,11,30))/86400000;
+  assert.equal(ws.A2.v,serial('2026-11-09'));assert.equal(ws.A3.v,serial('2026-11-09'));
   assert.equal(ws.H2.v,'출근');
   assert.equal(ws.I2.v,'D1,D2,F3');
   assert.equal(ws.J2.v,'213A,213B');
   assert.equal(ws.H3.v,'휴무');
   assert.equal(ws.I3.v,'');
   assert.equal(ws.J3.v,'');
+  const reset=buildMetaUploadWorkbook([{date:'2026-11-09',name:'Alice',id:'alice',routes:[]}],'휴무');
+  assert.equal(reset.sheets.at(-1).ws.A2.v,serial('2026-11-09')); // no double shift
+  const day=buildMetaUploadWorkbook([{date:'2026-11-08',name:'Alice',id:'alice',routes:['213A']}],'출근',{camp:'대구3',wave:'WAVE2'});
+  assert.equal(day.sheets.at(-1).ws.A2.v,serial('2026-11-08'));
+  writeMetaExcelFileForDates(['2026-11-08'],[{date:'2026-11-08',name:'Alice',id:'alice',status:'출근',routes:['213A']}]);
+  assert.equal(sheets.at(-1).ws.A2.v,serial('2026-11-09'));
 });
 function nativeFns(){
   return evaluate(back,['nativeMetaKey','nativeMetaNormalizeRoute','nativeMetaAccountParts',

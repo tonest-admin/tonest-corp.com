@@ -143,7 +143,7 @@ test('cookie scopes and logout expiry are respected while preserving OAuth cooki
  const out=rotateTenantCookieJar(jar,resp);assert.equal(out.length,1);assert.equal(out[0].name,'AUTH');
 });
 test('multipart upload and workflow continuation use the original endpoints (mock only)',async()=>scenario(async(calls)=>{
- const form=new FormData();form.append('camp','대구3');form.append('wave','WAVE1');form.append('meta_date','2026-11-12');form.append('phase','apply');form.append('file',new File([new Uint8Array([80,75,3,4])],'test.xlsx'));
+ const form=new FormData();form.append('camp','대구3');form.append('wave','WAVE1');form.append('schedule_date','2026-11-11');form.append('meta_date','2026-11-12');form.append('phase','apply');form.append('file',new File([new Uint8Array([80,75,3,4])],'test.xlsx'));
  const upload=new Request('https://test/schedule/meta/upload-excel',{method:'POST',headers:{Origin:origin,Authorization:'Bearer test-token'},body:form});
  const res=await scheduleWorker.fetch(upload,env);assert.equal(res.status,200);assert.equal((await res.json()).workflow_id,'workflow-test-id');
  const sent=calls.find(c=>c.url.pathname==='/v2/schedules/upload/excel');assert(sent);assert(sent.body instanceof FormData);
@@ -264,3 +264,31 @@ test('META confirmation rejects stale revision without touching live registratio
  assert.equal(response.status,200);assert.equal((await response.json()).marked,false);
  assert(!calls.some(c=>c.url.hostname==='fly.coupang.com'||c.url.pathname.includes('/rpc/')));
 },{metaScopes:[{schedule_date:'2026-11-08',revision:'current'}]}));
+
+test('night web upload rejects old same-day or missing schedule date before upstream mutation',async()=>scenario(async(calls)=>{
+ for(const scheduleDate of ['', '2026-11-12']){
+  const form=new FormData();form.append('camp','대구3');form.append('wave','WAVE1');form.append('meta_date','2026-11-12');
+  if(scheduleDate)form.append('schedule_date',scheduleDate);
+  form.append('phase','apply');form.append('file',new File([new Uint8Array([80,75,3,4])],'test.xlsx'));
+  const req=new Request('https://test/schedule/meta/upload-excel',{method:'POST',headers:{Origin:origin,Authorization:'Bearer test-token'},body:form});
+  const response=await scheduleWorker.fetch(req,env);assert.equal(response.status,409);
+ }
+ assert(!calls.some(c=>c.url.hostname==='fly.coupang.com'&&c.method==='POST'));
+}));
+test('night workflow tracking keeps original schedule date when META work date rolls into next year',async()=>scenario(async(calls)=>{
+ const revision='11111111-1111-4111-8111-111111111111';
+ const form=new FormData();for(const [k,v] of Object.entries({camp:'대구3',wave:'WAVE1',schedule_date:'2026-12-31',meta_date:'2027-01-01',phase:'apply',meta_revision:revision}))form.append(k,v);
+ form.append('file',new File([new Uint8Array([80,75,3,4])],'test.xlsx'));
+ const res=await scheduleWorker.fetch(new Request('https://test/schedule/meta/upload-excel',{method:'POST',headers:{Origin:origin,Authorization:'Bearer test-token'},body:form}),env);
+ assert.equal(res.status,200);
+ const tracking=calls.filter(c=>c.url.pathname==='/rest/v1/tonest_schedule_meta_state');
+ assert(tracking.some(c=>c.method==='GET'&&c.url.searchParams.get('and').includes('2026-12-31')));
+ assert(tracking.some(c=>c.method==='PATCH'&&c.url.searchParams.get('schedule_date')==='eq.2026-12-31'));
+},{metaScopes:[{schedule_date:'2026-12-31',revision:'11111111-1111-4111-8111-111111111111'}]}));
+test('native night preview shifts business date, not the schedule week or attendance source',async()=>scenario(async(calls)=>{
+ const res=await scheduleWorker.fetch(request('/schedule/meta/native/preview?camp='+encodeURIComponent('대구3')+'&wave=WAVE1&date=2026-11-14'),env);
+ assert.equal(res.status,200);const p=await res.json();assert.equal(p.schedule_date,'2026-11-14');assert.equal(p.meta_date,'2026-11-15');
+ assert(p.actual_rows.every(r=>r.date==='2026-11-15'));assert.equal(p.actual_rows.length,1);
+ const upstream=calls.find(c=>c.url.pathname==='/v2/schedules');assert.equal(upstream.url.searchParams.get('dateFrom'),'2026-11-15');
+ const schedule=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule');assert(schedule.url.searchParams.get('and').includes('2026-11-08'));
+},{schedules:[{schedule_date:'2026-11-14',camp:'대구3',wave:'WAVE1',route_label:'213A',driver_display_name:'기사테스트',driver_coupang_id:'driver-test',is_active:true}]}));
