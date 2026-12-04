@@ -3539,8 +3539,8 @@
             const isOff=row.isOff;
             const conflicts=!locked && isOff ? offConflictNames(date,rawVal) : [];
             const conflict=conflicts.length>0;
-            const bg=!locked&&has&&!conflict?colorForValue(rawVal):"";
-            const color=!locked&&has&&!conflict?textColorForBg(bg):"";
+            const bg=!locked&&has&&!conflict?(isOff?"#fee2e2":colorForValue(rawVal)):"";
+            const color=!locked&&has&&!conflict?(isOff?"#991b1b":textColorForBg(bg)):"";
             const dirty=state.dirty.has(scheduleKey(date,row.label));
             const title=parentLocked
               ? "해당 날짜에 서서브 배정이 있어 서브 입력이 잠겼습니다. 해당 날짜의 서서브 값을 모두 지우면 다시 입력 가능합니다."
@@ -3698,9 +3698,9 @@
           return;
         }
 
-        const bg=colorForValue(value);
+        const bg=isOff?"#fee2e2":colorForValue(value);
         input.style.setProperty("background", bg, "important");
-        input.style.setProperty("color", textColorForBg(bg), "important");
+        input.style.setProperty("color", isOff?"#991b1b":textColorForBg(bg), "important");
         input.title=cellTitle(value);
       }
 
@@ -5294,8 +5294,9 @@
           div.style.fontSize=locked?"18px":"13px";
           div.style.fontWeight="900";
           div.style.padding="5px 7px";
-          div.style.background=locked ? "#1f2937" : conflict ? "#7f1d1d" : (input.value?(input.style.background||colorForValue(input.value)):"#111827");
-          div.style.color=locked ? "#fca5a5" : conflict ? "#fff" : (input.value?"#0f172a":"#94a3b8");
+          const off=isOffRoute(input.dataset.route);
+          div.style.background=locked ? "#1f2937" : conflict ? "#7f1d1d" : (input.value?(off?"#fee2e2":input.style.background||colorForValue(input.value)):"#111827");
+          div.style.color=locked ? "#fca5a5" : conflict ? "#fff" : (input.value?(off?"#991b1b":"#0f172a"):"#94a3b8");
           input.replaceWith(div);
         });
 
