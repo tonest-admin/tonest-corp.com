@@ -200,7 +200,11 @@ function displayedRouteDetails(row){
     typeof d==="string"||(d&&d.is_active!==false&&(!row.wave||!d.source_wave||d.source_wave===row.wave)));
 }
 function waveRank(w){return w==="WAVE2"?0:w==="WAVE1"?1:2}
-function routeSort(a,b){return text(a.camp).localeCompare(text(b.camp),"ko",{numeric:true})||waveRank(a.wave)-waveRank(b.wave)||text(a.route_code).localeCompare(text(b.route_code),"ko",{numeric:true})}
+function routeSort(a,b){
+  // Drafts remain at the top, newest first, until saving succeeds.
+  if(a._new||b._new)return Boolean(a._new)===Boolean(b._new)?0:a._new?-1:1;
+  return text(a.camp).localeCompare(text(b.camp),"ko",{numeric:true})||waveRank(a.wave)-waveRank(b.wave)||text(a.route_code).localeCompare(text(b.route_code),"ko",{numeric:true});
+}
 function editable(row,key,type="text"){const disabled=!state.canEdit;if(type==="wave"){const value=text(val(row,key));return `<select class="cellSelect waveSelect" data-wave="${esc(value)}" data-k="${esc(row._key)}" data-f="wave" ${disabled?"disabled":""}><option value="" ${!value?"selected":""}>미지정</option><option value="WAVE2" ${value==="WAVE2"?"selected":""}>주간</option><option value="WAVE1" ${value==="WAVE1"?"selected":""}>야간</option></select>`;}if(type==="textarea")return `<textarea class="cellTextarea" data-k="${esc(row._key)}" data-f="${key}" ${disabled?"disabled":""}>${esc(val(row,key))}</textarea>`;if(type==="select")return `<select class="cellSelect" data-k="${esc(row._key)}" data-f="${key}" ${disabled?"disabled":""}><option value="" ${!text(val(row,key))?"selected":""}>-</option><option value="주/야" ${text(val(row,key))==="주/야"?"selected":""}>주/야</option><option value="주간" ${text(val(row,key))==="주간"?"selected":""}>주간</option><option value="야간" ${text(val(row,key))==="야간"?"selected":""}>야간</option><option value="심야" ${text(val(row,key))==="심야"?"selected":""}>심야</option></select>`;const inputType=type==="date"?"date":"text";const shown=["origin_price","fixed_price","backup_price"].includes(key)?money(val(row,key)):val(row,key);return `<input class="cellInput" type="${inputType}" ${key==="camp"?'list="arrivalCampCatalog"':""} data-k="${esc(row._key)}" data-f="${key}" value="${esc(shown)}" ${disabled?"disabled":""}>`}
 function mapUrl(row){const p=new URLSearchParams();if(text(row.camp))p.set("camp",text(row.camp));if(text(row.route_code)){p.set("code",text(row.route_code));p.set("mode","exact")}const linked=Number(row.maroowell_subsubroute_id || (row.id>0?row.id:0));if(linked>0)p.set("route_info_id",linked);return "/coupang_route_map?"+p.toString()}
 function render(){dom.body.innerHTML="";if(!state.filtered.length){dom.body.innerHTML='<tr><td colspan="20"><div class="empty">등록된 라우트 정보가 없습니다. 상단 <b>행 추가</b>를 눌러 먼저 등록하세요.</div></td></tr>';renderPills();return}for(const row of state.filtered){ensureRates(row);const tr=document.createElement("tr");if(row._dirty)tr.classList.add("dirty");if(row._new)tr.classList.add("newRow");const details=displayedRouteDetails(row);const hasPoly=Boolean(row.has_polygon);tr.innerHTML=`
@@ -261,7 +265,7 @@ async function load(force=false){
     setBusy(false);
   }
 }
-function addRow(){const row=normalize({camp:"",route_code:"",wave:null,contract_date:null,address:"",delivery_location_name:"",delivery_location_address:"",rates:{"2026":{...RATE_PERIODS["2026"],origin_price:null,fixed_price:null,backup_price:null},"2025":{...RATE_PERIODS["2025"],origin_price:null,fixed_price:null,backup_price:null}},route_tip:"",route_details:[],tonest_memo:"",has_polygon:false,is_active:true});row._new=true;row._dirty=true;state.rows.unshift(row);applyFilters();setStatus("새 라우트 행을 추가했습니다.","warn")}
+function addRow(){const row=normalize({camp:"",route_code:"",wave:null,contract_date:null,address:"",delivery_location_name:"",delivery_location_address:"",rates:{"2026":{...RATE_PERIODS["2026"],origin_price:null,fixed_price:null,backup_price:null},"2025":{...RATE_PERIODS["2025"],origin_price:null,fixed_price:null,backup_price:null}},route_tip:"",route_details:[],tonest_memo:"",has_polygon:false,is_active:true});row._new=true;row._dirty=true;state.rows.unshift(row);applyFilters();const scroll=dom.body.closest(".sheetWrap");if(scroll)scroll.scrollTop=0;setStatus("새 라우트 행을 추가했습니다.","warn")}
 function payloadFor(row){ensureRates(row);const r26=row.rates["2026"],r25=row.rates["2025"];return {camp:text(row.camp),arrival_camp_id:Number(row.arrival_camp_id)||null,route_code:text(row.route_code).toUpperCase(),wave:text(row.wave)||null,contract_date:text(row.contract_date)||null,address:text(row.address)||null,delivery_location_name:text(row.delivery_location_name)||null,delivery_location_address:text(row.delivery_location_address)||null,rates:{"2026":{...RATE_PERIODS["2026"],origin_price:rawMoney(r26.origin_price),fixed_price:rawMoney(r26.fixed_price),backup_price:rawMoney(r26.backup_price)},"2025":{...RATE_PERIODS["2025"],origin_price:rawMoney(r25.origin_price),fixed_price:rawMoney(r25.fixed_price),backup_price:rawMoney(r25.backup_price)}},route_tip:text(row.route_tip)||null,route_details:Array.isArray(row.route_details)?row.route_details:[],tonest_memo:text(row.tonest_memo)||null,is_active:row.is_active!==false}}
 async function saveOne(row){
   if(!text(row.camp)||!text(row.route_code))throw new Error("캠프와 라우트는 필수입니다.");
@@ -278,7 +282,7 @@ async function saveOne(row){
       await api("/routes/"+row.id,{method:"PATCH",body:JSON.stringify(patch)});
   }catch(error){
     // A POST may have committed in Supabase even when the response was lost.
-    // Reconcile by the unique (camp, route_code) pair, never post a duplicate.
+    // Reconcile by the unique (camp, route_code, wave) tuple, never post a duplicate.
     if(row._new&&(error.code==="ROUTE_API_TIMEOUT"||error instanceof TypeError)){
       try{
         const search=await api("/routes?include_inactive=1&camp="+encodeURIComponent(body.camp)+"&code="+encodeURIComponent(body.route_code));
