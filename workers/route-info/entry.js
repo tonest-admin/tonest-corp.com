@@ -244,11 +244,12 @@ async function findLocal(env, id) {
   const rows = await tnFetch(env, `/rest/v1/${TABLE}?id=eq.${encodeURIComponent(id)}&select=*&limit=1`, { method: "GET" });
   return Array.isArray(rows) ? rows[0] || null : null;
 }
-async function findLocalByRoute(env, camp, routeCode) {
+async function findLocalByRoute(env, camp, routeCode, wave) {
   const p = new URLSearchParams();
   p.set("select", "*");
   p.set("camp", "eq." + camp);
   p.set("route_code", "eq." + routeCode);
+  p.set("wave", wave ? "eq."+wave : "is.null");
   p.set("limit", "1");
   const rows = await tnFetch(env, "/rest/v1/" + TABLE + "?" + p.toString(), { method: "GET" });
   return Array.isArray(rows) ? rows[0] || null : null;
@@ -572,7 +573,7 @@ async function listRoutes(request, env, url) {
   const includeInactive = clean(url.searchParams.get("include_inactive")) === "1";
   const p = new URLSearchParams();
   p.set("select", "*");
-  p.set("order", "camp.asc,route_code.asc,id.asc");
+  p.set("order", "camp.asc,wave.desc.nullslast,route_code.asc,id.asc");
   if (!includeInactive) p.set("is_active", "eq.true");
   let rows = await tnFetch(env, "/rest/v1/" + TABLE + "?" + p.toString(), { method: "GET" });
   rows = Array.isArray(rows) ? rows : [];
@@ -611,17 +612,16 @@ function requiresMaroowellSync(current, record) {
     "delivery_location_address","rates","route_tip","route_details","is_active"]
     .some(field => JSON.stringify(current[field] ?? null) !== JSON.stringify(record[field] ?? null));
 }
+function duplicateRoute(r){return httpError(409,`${r.camp} / ${r.route_code} / ${r.wave==="WAVE2"?"주간":r.wave==="WAVE1"?"야간":"미지정"} 이미 등록된 라우트입니다.`,{code:"ROUTE_DUPLICATE"});}
 async function createRoute(request, env) {
   await requireUser(request, env, true);
   const body = await readJson(request);
   const record = localPayload(body, null);
   if (!record.camp || !record.route_code) throw httpError(400, "캠프와 라우트는 필수입니다.");
   await validateArrivalCamp(env,record);
-  const existing = await findLocalByRoute(env, record.camp, record.route_code);
-  if (existing) throw httpError(409, "이미 등록된 캠프/라우트입니다. 기존 행을 수정해 주세요.");
-  const saved = await insertLocal(env, null, {
-    ...record, maroowell_sync_status: "pending", maroowell_sync_error: null
-  });
+  const existing = await findLocalByRoute(env, record.camp, record.route_code,record.wave);
+  if (existing) throw duplicateRoute(record);
+  let saved;try{saved=await insertLocal(env,null,{...record,maroowell_sync_status:"pending",maroowell_sync_error:null});}catch(e){if(e.details?.code==="23505")throw duplicateRoute(record);throw e;}
   if (!saved?.id) throw httpError(500, "TO:NEST DB에서 새 라우트 ID를 발급하지 못했습니다.");
   return json(request, { row:{...saved,has_polygon:false,maroowell_exists:false},
     local_saved:true,maroowell_synced:false,sync_pending:true },201);
@@ -644,7 +644,8 @@ async function updateRoute(request, env, id) {
         ...(hasOwn(body,"tonest_memo")?{tonest_memo:record.tonest_memo}:{}) }
     : { ...record,
         ...(externalChange?{maroowell_sync_status:"pending",maroowell_sync_error:null}:{}) };
-  const saved = await patchLocal(env, id, patch);
+  if(record.camp!==current.camp||record.route_code!==current.route_code||record.wave!==current.wave){const duplicate=await findLocalByRoute(env,record.camp,record.route_code,record.wave);if(duplicate&&Number(duplicate.id)!==Number(id))throw duplicateRoute(record);}
+  let saved;try{saved=await patchLocal(env,id,patch);}catch(e){if(e.details?.code==="23505")throw duplicateRoute(record);throw e;}
   if (!saved) throw httpError(409, "저장 대상이 없어졌습니다. 새로고침 후 다시 확인하세요.");
   return json(request, { row:saved, local_saved:true,
     maroowell_synced:saved.maroowell_sync_status==="synced",
@@ -706,7 +707,7 @@ async function fromMap(request, env) {
   const mwInfo = await mwReadBusinessInfo(env, id);
   if (!mwInfo) throw httpError(404, "MAROOWELL 라우트를 찾을 수 없습니다.");
   let existing = await findLocal(env, id);
-  if (!existing) existing = await findLocalByRoute(env,mwInfo.camp,mwInfo.route_code);
+  if (!existing) existing = await findLocalByRoute(env,mwInfo.camp,mwInfo.route_code,"WAVE1");
 
   // 지도에서 먼저 만든 경우: 야간 벤더가 TO:NEST일 때만 자동 등록.
   if (!existing && !isTonestNightVendor(mwInfo.night_vendor_name)) {

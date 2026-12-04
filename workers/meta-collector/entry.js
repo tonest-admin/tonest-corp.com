@@ -551,6 +551,11 @@ function scheduledRouteMatches(actual, scheduled) {
   return !!a && !!b && (a === b || a.startsWith(b));
 }
 
+async function loadContractedRoutes(env,wave){
+ const rows=await sbGet(env,'tonest_route_info?select=camp,route_code,wave&is_active=eq.true&or=(wave.eq.'+encodeURIComponent(wave)+',wave.is.null)&limit=1000');
+ if(!Array.isArray(rows)||rows.length>=1000)throw Error('Contract catalog unavailable');
+ return rows;
+}
 function scheduleMatchByRoutes(rows, actualRoutes) {
   const owned = new Map();
   for (const actual of actualRoutes || []) {
@@ -728,7 +733,7 @@ async function processBatch(env, cookies, batch, directory) {
     if(!fresh.success)throw metaFailure(fresh,"fresh collection");
   }
 
-  const schedule = await loadSchedule(env, batch.schedule_date, batch.wave, aggregate?null:batch.camp_name);
+  const [schedule,contracts]=await Promise.all([loadSchedule(env,batch.schedule_date,batch.wave,aggregate?null:batch.camp_name),loadContractedRoutes(env,batch.wave).catch(()=>null)]);
   const prevRows = await sbGet(env, `meta_realtime_current?select=*&batch_id=eq.${batch.id}`) || [];
   const prevMap = new Map(prevRows.map(r => [rowIdentity(r), r]));
   const byKey = new Map();
@@ -767,19 +772,21 @@ async function processBatch(env, cookies, batch, directory) {
     const fb = collectionMetric(src?.freshbagSummary || {}, false);
     const ret = batch.wave === "WAVE1" ? null : collectionMetric(src?.returnSummary || {}, true);
 
-    const extraRoutes = scopedSchedule.length ? actualRoutes.filter(a => !scheduledRoutes.some(sr => scheduledRouteMatches(a, sr))) : [];
+    const extraRoutes = actualRoutes.filter(a => !scheduledRoutes.some(sr => scheduledRouteMatches(a, sr)));
     const routeAlerts = extraRoutes.map(route => {
       const owners = scopedSchedule
         .filter(r => r.route_label && r.route_label !== "휴무자" && scheduledRouteMatches(route, r.route_label))
         .sort((a,b) => normRoute(b.route_label).length - normRoute(a.route_label).length);
       const owner = owners[0];
-      if (!owner) return { route, type: "uncontracted" };
+      const registered=contracts?.some(r=>(r.camp===resolved.name||r.camp===resolved.code)&&scheduledRouteMatches(route,r.route_code));
+      if(contracts&&resolved.mapped&&!registered)return {route,type:"uncontracted"};
+      if(!owner)return null;
       return {
         route,
         type: "borrowed",
         owner: text(owner.driver_display_name || owner.driver_name || owner.driver_owner_name || owner.driver_coupang_id || "원주인")
       };
-    });
+    }).filter(Boolean);
 
     const progress=advanceProgress(prev,d,ret,fb,batch,now);
     const {currentRound,rounds,lastProgressAt,lastScanActivityAt,exactCandidate,workCompletedAt,
@@ -800,7 +807,7 @@ async function processBatch(env, cookies, batch, directory) {
       driver_account_type: accountType,
       scheduled_routes: scheduledRoutes,
       actual_routes: actualRoutes,
-      extra_routes: extraRoutes,
+      extra_routes: routeAlerts.map(x=>x.route),
 
       delivery_assigned: d.assigned,
       delivery_scanned: d.scanned,
