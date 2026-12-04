@@ -290,5 +290,9 @@ test('native night preview shifts business date, not the schedule week or attend
  assert.equal(res.status,200);const p=await res.json();assert.equal(p.schedule_date,'2026-11-14');assert.equal(p.meta_date,'2026-11-15');
  assert(p.actual_rows.every(r=>r.date==='2026-11-15'));assert.equal(p.actual_rows.length,1);
  const upstream=calls.find(c=>c.url.pathname==='/v2/schedules');assert.equal(upstream.url.searchParams.get('dateFrom'),'2026-11-15');
- const schedule=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule');assert(schedule.url.searchParams.get('and').includes('2026-11-08'));
+ const schedule=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule'&&c.url.searchParams.get('camp')==='eq.대구3');
+ assert.deepEqual(schedule.url.searchParams.getAll('schedule_date'),['gte.2026-11-08','lte.2026-11-14']);
+ const attendance=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule'&&c.url.searchParams.has('and'));
+ assert(attendance.url.searchParams.get('and').includes('2026-11-08'));
+ assert(attendance.url.searchParams.get('and').includes('2026-11-14'));
 },{schedules:[{schedule_date:'2026-11-14',camp:'대구3',wave:'WAVE1',route_label:'213A',driver_display_name:'기사테스트',driver_coupang_id:'driver-test',is_active:true}]}));
