@@ -1186,9 +1186,8 @@
     <section id="toolbar" class="toolbar">
       <div class="field">
         <label for="campInput">Camp</label>
-        <input id="campInput" class="input" type="text" list="campOptions" placeholder="대구1,대구2,대구3" autocomplete="off" aria-describedby="multiCampHint" />
+        <input id="campInput" class="input" type="text" list="campOptions" placeholder="캠프명 입력" autocomplete="off" />
         <datalist id="campOptions"></datalist>
-        <small id="multiCampHint" style="display:block;font-size:10px;color:#526663">쉼표·세미콜론·줄바꿈으로 복수 캠프 입력 후 불러오기</small>
       </div>
 
       <div class="field">
@@ -5159,7 +5158,7 @@
         els.apiPill.textContent="API";
         const appMetaUpload=await applyAppMetaUploadPreset();
         if(!appMetaUpload){
-          setStatus("대구1,대구2,대구3처럼 입력 후 불러오기를 누르세요. 복수 조회는 읽기 전용입니다.");
+          setStatus("");
         }
       }
 
