@@ -91,7 +91,7 @@ test('multi XLSX creates Sheet0 once, with correct camp per row, 10 columns, bla
  const {globals,downloads,state,els}=context();
  const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
  globals.multiCampMetaRows=multiCampMetaRows;
- await exportMultiCampMetaExcel(dates);
+ await exportMultiCampMetaExcel(groups.flatMap((g,index)=>dates.map(date=>({index,date}))));
  assert.equal(downloads.length,1);
  const {wb,name}=downloads[0];
  assert.equal(wb.worksheets[0].name,'Sheet0');
@@ -116,8 +116,8 @@ test('second export request while first is in flight does not duplicate file',as
  }});
  const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
  globals.multiCampMetaRows=multiCampMetaRows;
- const first=exportMultiCampMetaExcel(dates);
- await exportMultiCampMetaExcel(dates);
+ const first=exportMultiCampMetaExcel(groups.flatMap((g,index)=>dates.map(date=>({index,date}))));
+ await exportMultiCampMetaExcel(groups.flatMap((g,index)=>dates.map(date=>({index,date}))));
  assert.equal(calls,1);
  resume();
  await first;
@@ -128,7 +128,7 @@ test('failed account lookup releases busy state and download is not attempted',a
  const {globals,state,downloads,els}=context({ensureGlobalInfoAccountsForNames:async()=>{throw Error('account lookup failed')}});
  const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
  globals.multiCampMetaRows=multiCampMetaRows;
- await assert.rejects(()=>exportMultiCampMetaExcel(dates),/account lookup failed/);
+ await assert.rejects(()=>exportMultiCampMetaExcel(groups.flatMap((g,index)=>dates.map(date=>({index,date})))),/account lookup failed/);
  assert.equal(downloads.length,0);
  assert.equal(state.multiExportBusy,false);
  assert.equal(els.btnExcelDateGenerate.disabled,false);
@@ -260,13 +260,44 @@ test('META pending marks are based on persisted flags and deleted routes; unchan
 });
 test('both save paths and all META paths reload persisted UI status',()=>{
  for(const name of ['saveAll','saveMultiCampSchedules','uploadMetaScheduleForDate','uploadMultiCampMeta','uploadMetaSchedulesForDates'])assert.match(src.get(name),/await refreshSavedMetaBoard\(\)/);
- assert.match(src.get('renderTable'),/metaCellPending\(date,row\)/);assert.match(src.get('openMetaUploadDatePicker'),/openMultiMetaPicker\(\)/);assert.match(src.get('openMultiMetaPicker'),/metaDayStatus\(date\)/);
+ assert.match(src.get('renderTable'),/metaCellPending\(date,row\)/);assert.match(src.get('openMetaUploadDatePicker'),/openMultiMetaPicker\(\)/);assert.match(src.get('renderCampDatePicker'),/metaDayStatus\(date\)/);
 });
 
 test('multi META selection preserves exact camp-date pairs rather than Cartesian product',()=>{
  const state={weekDates:['2026-12-01','2026-12-02'],multiCampData:[{context:{}},{context:{}}]};
  const els={metaUploadDateList:{querySelectorAll:()=>[{dataset:{campIndex:'0',date:'2026-12-01'}},{dataset:{campIndex:'1',date:'2026-12-02'}}]}};
- const {selectedMultiMetaTargets}=build(['selectedMultiMetaTargets'],{state,els,normalizeDateInput:x=>x});
+ const {selectedMultiMetaTargets}=build(['selectedCampDateTargets','selectedMultiMetaTargets'],{state,els,normalizeDateInput:x=>x});
  assert.equal(JSON.stringify(selectedMultiMetaTargets()),JSON.stringify([{index:0,date:'2026-12-01'},{index:1,date:'2026-12-02'}]));
  const upload=src.get('uploadMultiCampMeta');assert.match(upload,/for\(const target of jobs\)/);assert.match(upload,/selected\.has\(r\.camp\+"\|"\+r\.schedule_date\)/);
+});
+
+test('Excel uses the same independent camp date selector as META and exports only selected pairs',async()=>{
+ const {globals,downloads}=context();
+ const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
+ await exportMultiCampMetaExcel([{index:0,date:dates[0]},{index:1,date:dates[1]},{index:0,date:dates[0]}]);
+ assert.equal(downloads.length,1);
+ const ws=downloads[0].wb.worksheets[0].ws;
+ assert.equal(ws.A2.v,dates[0]);assert.equal(ws.D2.v,'대구1');assert.equal(ws.G2.v,'alice');
+ assert.equal(ws.A3.v,dates[1]);assert.equal(ws.D3.v,'대구2');assert.equal(ws.G3.v,'bob');
+ assert.equal(ws.A4,undefined);
+ assert.match(src.get('openMultiExcelPicker'),/renderCampDatePicker\(els\.excelDateList/);
+ assert.match(src.get('openMultiMetaPicker'),/renderCampDatePicker\(els\.metaUploadDateList/);
+ assert.match(src.get('bind'),/exportMultiExcelTargets\(selectedMultiExcelTargets\(\)\)/);
+});
+test('single selected camp is the only camp in workbook and filename',async()=>{
+ const {globals,downloads}=context();
+ const {exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
+ await exportMultiCampMetaExcel([{index:1,date:dates[0]}]);
+ assert.equal(downloads.length,1);
+ assert(downloads[0].name.includes('대구2'));assert(!downloads[0].name.includes('대구1'));
+ const ws=downloads[0].wb.worksheets[0].ws;
+ assert.equal(ws.D2.v,'대구2');assert.equal(ws.D3,undefined);
+});
+test('Excel and META selected date controls remain separate',()=>{
+ const state={weekDates:dates,multiCampData:[{context:{}},{context:{}}]};
+ const list=(index,date)=>({querySelectorAll:()=>[{dataset:{campIndex:String(index),date}}]});
+ const els={excelDateList:list(0,dates[0]),metaUploadDateList:list(1,dates[1])};
+ const {selectedMultiExcelTargets,selectedMultiMetaTargets}=build(['selectedMultiExcelTargets','selectedCampDateTargets','selectedMultiMetaTargets'],{state,els,normalizeDateInput:clean});
+ assert.equal(JSON.stringify(selectedMultiExcelTargets()),JSON.stringify([{index:0,date:dates[0]}]));
+ assert.equal(JSON.stringify(selectedMultiMetaTargets()),JSON.stringify([{index:1,date:dates[1]}]));
 });

@@ -1100,21 +1100,21 @@
     /* ===== SCHEDULE DESKTOP TOOLBAR COMPACT V2 END ===== */
 
     /* ===== META UPLOAD MODAL COMPACT FINAL ===== */
-    #metaUploadDateModal{padding:20px!important;align-items:center!important;justify-content:center!important;}
-    #metaUploadDateModal .metaUploadPanel{width:min(760px,calc(100vw - 40px))!important;max-width:760px!important;max-height:min(82vh,720px)!important;border-radius:18px!important;overflow:hidden!important;}
-    #metaUploadDateModal .excelDateHead{padding:14px 16px!important;}
-    #metaUploadDateModal .excelDateHead h3{font-size:18px!important;}
-    #metaUploadDateModal .excelDateBody{padding:14px 16px 16px!important;overflow:auto!important;max-height:calc(82vh - 64px)!important;}
-    #metaUploadDateModal .excelDateDesc{margin:0 0 12px!important;font-size:12px!important;line-height:1.55!important;color:#64748b!important;}
-    #metaUploadDateModal .excelDateList{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;}
-    #metaUploadDateModal .excelDateOption{min-height:58px!important;padding:9px 12px!important;border-radius:12px!important;font-size:14px!important;}
-    #metaUploadDateModal .excelDateOption small{margin-top:5px!important;font-size:11px!important;}
-    #metaUploadDateModal .excelDateOption.selected{box-shadow:inset 0 0 0 2px #2563eb!important;}
+    :is(#metaUploadDateModal,#excelDateModal){padding:20px!important;align-items:center!important;justify-content:center!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDatePanel{width:min(760px,calc(100vw - 40px))!important;max-width:760px!important;max-height:min(82vh,720px)!important;border-radius:18px!important;overflow:hidden!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateHead{padding:14px 16px!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateHead h3{font-size:18px!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateBody{padding:14px 16px 16px!important;overflow:auto!important;max-height:calc(82vh - 64px)!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateDesc{margin:0 0 12px!important;font-size:12px!important;line-height:1.55!important;color:#64748b!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateList{grid-template-columns:repeat(2,minmax(0,1fr))!important;gap:8px!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateOption{min-height:58px!important;padding:9px 12px!important;border-radius:12px!important;font-size:14px!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateOption small{margin-top:5px!important;font-size:11px!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .excelDateOption.selected{box-shadow:inset 0 0 0 2px #2563eb!important;}
     @media(max-width:620px){
-      #metaUploadDateModal{padding:10px!important;}
-      #metaUploadDateModal .metaUploadPanel{width:calc(100vw - 20px)!important;max-height:90vh!important;}
-      #metaUploadDateModal .excelDateList{grid-template-columns:1fr!important;}
-      #metaUploadDateModal .excelDateBody{max-height:calc(90vh - 60px)!important;}
+      :is(#metaUploadDateModal,#excelDateModal){padding:10px!important;}
+      :is(#metaUploadDateModal,#excelDateModal) .excelDatePanel{width:calc(100vw - 20px)!important;max-height:90vh!important;}
+      :is(#metaUploadDateModal,#excelDateModal) .excelDateList{grid-template-columns:1fr!important;}
+      :is(#metaUploadDateModal,#excelDateModal) .excelDateBody{max-height:calc(90vh - 60px)!important;}
     }
     /* ===== META UPLOAD MODAL COMPACT FINAL END ===== */
 
@@ -1169,22 +1169,16 @@
     .metaScheduleCell:focus-within .metaCellMarker{visibility:hidden;}
     .metaDayLabel{display:flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap;}
     .metaDayWarning{color:#b45309!important;font-size:10px!important;font-weight:700!important;}
-    #metaUploadDateModal .metaDatePending{border-color:#f59e0b!important;}
-    #metaUploadDateModal .metaDateStatus{display:inline-block;margin-left:7px;font-size:11px!important;font-weight:700!important;}
-    #metaUploadDateModal .metaDateStatus.pending{color:#b45309!important;}
-    #metaUploadDateModal .metaDateStatus.done{color:#15803d!important;}
-    #metaUploadDateModal .metaDateStatus.unknown{color:#64748b!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .metaDatePending{border-color:#f59e0b!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .metaDateStatus{display:inline-block;margin-left:7px;font-size:11px!important;font-weight:700!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .metaDateStatus.pending{color:#b45309!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .metaDateStatus.done{color:#15803d!important;}
+    :is(#metaUploadDateModal,#excelDateModal) .metaDateStatus.unknown{color:#64748b!important;}
     .captureHost .metaCellMarker,.captureHost .metaDayWarning{display:none!important;}
-    #metaUploadDateList.metaMultiList{display:flex!important;flex-direction:column;gap:14px;max-height:62vh;overflow:auto;}
-    .metaCampGroup{border:1px solid #d8e0ee;border-radius:12px;padding:10px;background:#fff;}
-    .metaCampTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;color:#17233b;}
-    .metaCampTitle>div{display:flex;gap:5px;flex-wrap:wrap;}
-    .metaCampTitle button{border:1px solid #d8e0ee;border-radius:7px;background:#f8fafc;color:#334155;padding:5px 8px;cursor:pointer;font-size:11px;}
-    .metaCampDates{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;}
     .metaDayLabel{flex-wrap:wrap;gap:2px 5px}
     .metaMarkerIcon{pointer-events:none;}
     .export .metaCellMarker,.export .metaDayWarning{display:none!important;}
-    #metaUploadDateList.metaMultiList{display:flex!important;flex-direction:column;gap:14px;max-height:62vh;overflow:auto;}
+    #metaUploadDateList.metaMultiList,#excelDateList.metaMultiList{display:flex!important;flex-direction:column;gap:14px;max-height:62vh;overflow:auto;}
     .metaCampGroup{border:1px solid #d8e0ee;border-radius:12px;padding:10px;background:#fff;}
     .metaCampTitle{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;color:#17233b;}
     .metaCampTitle>div{display:flex;gap:5px;flex-wrap:wrap;}
@@ -3465,26 +3459,46 @@
         return Array.isArray(state.attendanceRows)?filterCrossCampMetaOff(result,state.attendanceRows,entry.camp,state.wave):result;
       }
 
-      async function exportMultiCampMetaExcel(dates){
+      async function exportMultiCampMetaExcel(targets){
         if(state.multiExportBusy)return;
         if(!window.XLSX)throw new Error("엑셀 생성 라이브러리를 불러오지 못했습니다.");
-        if(dates.length>7||!dates.length)throw new Error("엑셀 날짜는 같은 주차에서 최대 7일까지만 선택하세요.");
+        const groups=new Map();
+        for(const target of targets||[]){
+          const entry=state.multiCampData[target.index];
+          const date=normalizeDateInput(target.date);
+          if(!entry||!state.weekDates.includes(date))continue;
+          if(!groups.has(entry))groups.set(entry,new Set());
+          groups.get(entry).add(date);
+        }
+        if(!groups.size)throw new Error("캠프별 엑셀 생성 일자를 선택해주세요.");
+        const selected=[...groups].map(([entry,days])=>({entry,dates:[...days].sort()}));
+        const dates=[...new Set(selected.flatMap(g=>g.dates))].sort();
+        const camps=selected.map(g=>g.entry.camp);
+        const wave=state.wave,week=state.weekDates.join("|"),loadedEntries=state.multiCampData;
         state.multiExportBusy=true;
         if(els.btnExcelDateGenerate)els.btnExcelDateGenerate.disabled=true;
         try{
-        const nameList=state.multiCampData.flatMap(g=>g.schedules.flatMap(r=>
+        const nameList=selected.flatMap(({entry:g})=>g.schedules.flatMap(r=>
           isOffRoute(r.route_label)?
             splitPersonNames(r.driver_display_name||r.driver_name):
             [clean(r.driver_display_name||r.driver_name)]));
         await ensureGlobalInfoAccountsForNames(nameList);
-        const rows=state.multiCampData.flatMap(g=>multiCampMetaRows(g,dates));
+        if(state.multiCampData!==loadedEntries||state.wave!==wave||state.weekDates.join("|")!==week||state.dirty?.size||state.loading||state.savingMulti||state.metaUploadBusy)
+          throw new Error("캠프 또는 스케줄이 변경되었습니다. 다시 선택해주세요.");
+        const rows=selected.flatMap(({entry,dates})=>{
+          if(entry.context&&state._mwInfoRowsForLookup?.length)withMultiCamp(entry,()=>{
+            if(appendInfoRowsToDrivers(state._mwInfoRowsForLookup)>0)buildDriverAccounts();
+            indexMaroowellInfoRows(state._mwInfoRowsForLookup);
+          });
+          return multiCampMetaRows(entry,dates);
+        });
         if(rows.length>15000)throw new Error("엑셀 행 수가 15,000건을 넘습니다. 캠프나 기간을 나눠 생성하세요.");
         rows.sort((a,b)=>a.date.localeCompare(b.date)||sortText(a.camp,b.camp)||sortText(a.name,b.name));
         if(!rows.length)throw new Error("선택한 날짜에 엑셀 생성 대상 기사가 없습니다.");
         const headers=["업무일","벤더명","사업자등록번호","캠프명","웨이브","이름","아이디","업무상태","회전","업무라우트"];
         const aoa=[headers,...rows.map(r=>[
           r.date,META_VENDOR_NAME,String(META_BUSINESS_NO),metaCampName(r.camp),
-          state.wave,r.name,r.id,r.status,r.status==="휴무"?"":metaRotationByWave(state.wave),
+          wave,r.name,r.id,r.status,r.status==="휴무"?"":metaRotationByWave(wave),
           r.status==="휴무"?"":r.routes.join(",")
         ])];
         const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
@@ -3492,9 +3506,9 @@
         ws["!cols"]=[{wch:14},{wch:26},{wch:17},{wch:13},{wch:11},{wch:14},{wch:20},{wch:12},{wch:17},{wch:35}];
         ws["!autofilter"]={ref:"A1:J"+aoa.length};
         XLSX.utils.book_append_sheet(wb,ws,"Sheet0");
-        XLSX.writeFile(wb,"투네스트_META_"+state.camps.join("_")+"_"+state.wave+"_"+
+        XLSX.writeFile(wb,"투네스트_META_"+camps.join("_")+"_"+wave+"_"+
           excelFileDatePart(dates)+".xlsx",{bookType:"xlsx",bookSST:true,cellDates:false});
-        setStatus("엑셀 생성 완료: "+state.camps.length+"개 캠프 · "+rows.length+"행");
+        setStatus("엑셀 생성 완료: "+camps.length+"개 캠프 · "+selected.reduce((n,g)=>n+g.dates.length,0)+"개 캠프·일자 · "+rows.length+"행");
         }finally{
           state.multiExportBusy=false;
           if(els.btnExcelDateGenerate)els.btnExcelDateGenerate.disabled=false;
@@ -4663,7 +4677,7 @@
         if(!els.excelDateModal)return;
         els.excelDateModal.classList.remove("open");
         els.excelDateModal.setAttribute("aria-hidden","true");
-        if(els.excelDateList) els.excelDateList.innerHTML="";
+        if(els.excelDateList){els.excelDateList.innerHTML="";els.excelDateList.classList.remove("metaMultiList");}
         if(els.btnExcelDateGenerate) els.btnExcelDateGenerate.disabled=false;
       }
 
@@ -4675,9 +4689,19 @@
           .filter(Boolean);
       }
 
+      function selectedMultiExcelTargets(){
+        return selectedCampDateTargets(els.excelDateList);
+      }
+      function openMultiExcelPicker(){
+        els.excelDateDesc.textContent="캠프별 엑셀 생성 일자를 선택하세요. 선택한 캠프와 날짜만 하나의 META 업로드용 엑셀 파일로 생성합니다.";
+        renderCampDatePicker(els.excelDateList,updateExcelDateGenerateButton,"excel");
+        updateExcelDateGenerateButton();
+        els.excelDateModal.classList.add("open");
+        els.excelDateModal.setAttribute("aria-hidden","false");
+      }
       function updateExcelDateGenerateButton(){
         if(!els.btnExcelDateGenerate)return;
-        const count=selectedExcelDates().length;
+        const count=multipleCampMode()?selectedMultiExcelTargets().length:selectedExcelDates().length;
         els.btnExcelDateGenerate.textContent=count ? `생성 (${count})` : "생성";
       }
 
@@ -4689,15 +4713,19 @@
           return;
         }
 
+        if(state.loading||state.savingMulti||state.metaUploadBusy||state.multiExportBusy)return;
+        if(multipleCampMode()){if(state.multiCampData.length)openMultiExcelPicker();return;}
+        els.excelDateList.classList.remove("metaMultiList");
         const dates=state.weekDates.slice();
         els.excelDateDesc.textContent=`${(multipleCampMode()?state.camps.join(", "):state.camp)||"-"} / ${waveLabel(state.wave)} / ${weekRangeLabel()} 중 엑셀로 생성할 일자를 선택하세요. 여러 날짜를 선택할 수 있습니다.`;
         els.excelDateList.innerHTML=dates.map(date=>{
           const pddDate=pddDateForScheduleDate(date);
           const count=countMetaRowsForScheduleDate(date);
           const pddText=`업무일 ${mdLabel(date)}`;
+          const status=metaDayStatus(date);
           return `
-            <button class="excelDateOption" type="button" data-date="${esc(date)}" aria-pressed="false">
-              ${esc(dateLabel(date))}
+            <button class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" type="button" data-date="${esc(date)}" aria-pressed="false">
+              ${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span>
               <small>${esc(pddText)} · ${count.toLocaleString("ko-KR")}행</small>
             </button>
           `;
@@ -4718,7 +4746,7 @@
       }
 
       function countMetaRowsForScheduleDate(scheduleDate){
-        if(multipleCampMode())return state.multiCampData.reduce((n,entry)=>
+        if(multipleCampMode()&&!state.activeMultiCamp)return state.multiCampData.reduce((n,entry)=>
           n+new Set(entry.schedules.filter(r=>r.is_active!==false &&
             normalizeDateInput(r.schedule_date)===normalizeDateInput(scheduleDate))
             .flatMap(r=>isOffRoute(r.route_label)?
@@ -4816,6 +4844,16 @@
         });
       }
 
+      async function exportMultiExcelTargets(targets){
+        if(state.multiExportBusy||state.loading||state.savingMulti||state.metaUploadBusy)return;
+        if(state.dirty.size){alert("변경된 스케줄을 먼저 저장해주세요.");return;}
+        if(!targets.length){alert("캠프별 엑셀 생성 일자를 선택해주세요.");return;}
+        hideSuggest();
+        closeExcelDatePicker();
+        try{await exportMultiCampMetaExcel(targets)}
+        catch(e){setStatus("엑셀 생성 실패: "+(e?.message||e));alert("엑셀 생성 실패: "+(e?.message||e))}
+      }
+
       async function exportMetaExcelForDates(scheduleDates){
         const selectedDates=Array.from(new Set((scheduleDates||[])
           .map(normalizeDateInput)
@@ -4839,12 +4877,7 @@
 
         hideSuggest();
         closeExcelDatePicker();
-        if(multipleCampMode()){
-          if(state.dirty.size||state.savingMulti){alert("변경된 스케줄을 먼저 저장해주세요.");return}
-          try{await exportMultiCampMetaExcel(selectedDates)}
-          catch(e){setStatus("엑셀 생성 실패: "+(e?.message||e));alert("엑셀 생성 실패: "+(e?.message||e))}
-          return;
-        }
+        if(multipleCampMode()){alert("캠프별 엑셀 생성 일자를 선택해주세요.");return;}
 
         setStatus(`엑셀 계정 정보를 확인하는 중입니다: ${selectedDates.length}개 일자`);
         await ensureGlobalInfoAccountsForNames(metaDisplayNamesOnBoard());
@@ -4903,24 +4936,34 @@
           .sort();
       }
 
-      function selectedMultiMetaTargets(){
-        return Array.from(els.metaUploadDateList.querySelectorAll(".excelDateOption.selected[data-camp-index]"))
+      function selectedCampDateTargets(list){
+        if(!list)return [];
+        return Array.from(list.querySelectorAll(".excelDateOption.selected[data-camp-index]"))
           .map(el=>({index:Number(el.dataset.campIndex),date:normalizeDateInput(el.dataset.date)}))
           .filter(t=>state.multiCampData[t.index]?.context&&state.weekDates.includes(t.date));
       }
-      function openMultiMetaPicker(){
-        els.metaUploadDateDesc.textContent="캠프별 전송 일자를 선택하세요. 선택한 캠프와 날짜만 기존 META 전송 방식으로 순차 처리합니다.";
-        els.metaUploadDateList.classList.add("metaMultiList");
-        els.metaUploadDateList.innerHTML=state.multiCampData.map((entry,index)=>withMultiCamp(entry,()=>{
+      function selectedMultiMetaTargets(){
+        return selectedCampDateTargets(els.metaUploadDateList);
+      }
+      function renderCampDatePicker(list,onChange,mode){
+        list.classList.add("metaMultiList");
+        list.innerHTML=state.multiCampData.map((entry,index)=>withMultiCamp(entry,()=>{
           const dates=state.weekDates.map(date=>{
-            const status=metaDayStatus(date),count=countMetaRowsForScheduleDate(date);
-            return `<button type="button" class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" data-camp-index="${index}" data-date="${esc(date)}" aria-pressed="false">${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span><small>메타 업무일 ${esc(mdLabel(metaUploadDateForScheduleDate(date)))} · 출근 ${count}명</small></button>`;
+            const status=metaDayStatus(date);
+            const rows=collectMetaSampleRows({scheduleDates:[date],validateIds:false});
+            const workCount=rows.filter(r=>r.status==="출근").length;
+            const label="메타 업무일 "+mdLabel(metaUploadDateForScheduleDate(date))+" · 출근 "+workCount+"명"+(mode==="excel"?" · "+rows.length+"행":"");
+            return `<button type="button" class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" data-camp-index="${index}" data-date="${esc(date)}" aria-pressed="false">${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span><small>${esc(label)}</small></button>`;
           }).join("");
           return `<section class="metaCampGroup"><div class="metaCampTitle"><strong>${esc(entry.camp)} / ${esc(waveLabel(state.wave))}</strong><div><button type="button" data-meta-select="pending">업데이트 필요 선택</button><button type="button" data-meta-select="all">전체 선택</button><button type="button" data-meta-select="none">해제</button></div></div><div class="metaCampDates">${dates}</div></section>`;
         })).join("");
         const toggle=(btn,selected)=>{btn.classList.toggle("selected",selected);btn.setAttribute("aria-pressed",String(selected));};
-        els.metaUploadDateList.querySelectorAll("[data-camp-index]").forEach(btn=>btn.addEventListener("click",()=>{toggle(btn,!btn.classList.contains("selected"));updateMetaUploadRunButton();}));
-        els.metaUploadDateList.querySelectorAll("[data-meta-select]").forEach(btn=>btn.addEventListener("click",()=>{btn.closest(".metaCampGroup").querySelectorAll("[data-camp-index]").forEach(day=>toggle(day,btn.dataset.metaSelect==="all"||(btn.dataset.metaSelect==="pending"&&day.classList.contains("metaDatePending"))));updateMetaUploadRunButton();}));
+        list.querySelectorAll("[data-camp-index]").forEach(btn=>btn.addEventListener("click",()=>{toggle(btn,!btn.classList.contains("selected"));onChange();}));
+        list.querySelectorAll("[data-meta-select]").forEach(btn=>btn.addEventListener("click",()=>{btn.closest(".metaCampGroup").querySelectorAll("[data-camp-index]").forEach(day=>toggle(day,btn.dataset.metaSelect==="all"||(btn.dataset.metaSelect==="pending"&&day.classList.contains("metaDatePending"))));onChange();}));
+      }
+      function openMultiMetaPicker(){
+        els.metaUploadDateDesc.textContent="캠프별 전송 일자를 선택하세요. 선택한 캠프와 날짜만 기존 META 전송 방식으로 순차 처리합니다.";
+        renderCampDatePicker(els.metaUploadDateList,updateMetaUploadRunButton,"meta");
         updateMetaUploadRunButton();
         els.metaUploadDateModal.classList.add("open");
         els.metaUploadDateModal.setAttribute("aria-hidden","false");
@@ -5616,7 +5659,7 @@
         els.btnToggleToolbar?.addEventListener("click",()=>setToolbarHidden(!els.toolbar.classList.contains("toolbarHidden")));
         els.waveSelect.value=state.wave;
         [els.actualUpdateInput,els.fakeUpdateInput].forEach(input=>{if(!input)return;input.addEventListener("input",()=>updateDateMiniLabel(input));input.addEventListener("change",()=>updateDateMiniLabel(input));const dm=input.closest(".dateMini");const open=e=>{e.preventDefault();e.stopPropagation();openNativeDatePicker(input)};input.addEventListener("click",open);dm?.addEventListener("click",open);dm?.addEventListener("keydown",e=>{if(e.key==="Enter"||e.key===" ")open(e)});dm?.setAttribute("tabindex","0");dm?.setAttribute("role","button")});
-        els.btnExcelDateGenerate?.addEventListener("click",()=>exportMetaExcelForDates(selectedExcelDates()));
+        els.btnExcelDateGenerate?.addEventListener("click",()=>{if(multipleCampMode()){exportMultiExcelTargets(selectedMultiExcelTargets());return;}exportMetaExcelForDates(selectedExcelDates())});
         els.btnExcelDateClose?.addEventListener("click",closeExcelDatePicker);
         els.excelDateModal?.addEventListener("click",e=>{if(e.target===els.excelDateModal)closeExcelDatePicker()});
         els.btnMetaUploadDateRun?.addEventListener("click",()=>{if(multipleCampMode()){uploadMultiCampMeta(selectedMultiMetaTargets());return;}const dates=selectedMetaUploadDates();if(!dates.length){alert("전송할 일자를 하나 이상 선택해주세요.");return;}uploadMetaSchedulesForDates(dates)});
