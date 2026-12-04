@@ -705,8 +705,7 @@ async function storeFreshRows(env, batch, schedule, directory, freshResponse, co
   const unique=new Map();for(const r of out){const old=unique.get(r.meta_worker_key);if(!old||r.delivery_total>=old.delivery_total)unique.set(r.meta_worker_key,r);}
   const rows=[...unique.values()];
   if(rows.length)await sbUpsert(env,'meta_realtime_fresh_current',rows,'batch_id,meta_worker_key');
-  const keep=rows.map(r=>'"'+r.meta_worker_key.replaceAll('"','')+'"').join(',');
-  await sbDelete(env,'meta_realtime_fresh_current?batch_id=eq.'+batch.id+(keep?'&meta_worker_key=not.in.('+encodeURIComponent(keep)+')':''));
+  // Preserve fresh snapshots until finalization, including workers omitted from later polls.
   return rows;
 }
 
@@ -904,80 +903,10 @@ async function processBatch(env, cookies, batch, directory) {
   const freshRows=await storeFreshRows(env,batch,schedule,directory,fresh,now,mapIndex);
   const freshMap=new Map(freshRows.map(r=>[r.meta_worker_key,r]));
   if(batch.wave==='WAVE2'&&fresh?.success){
-    for(const r of rows){const fr=freshMap.get(r.meta_worker_key);for(const field of ['assigned','scanned','completed','impossible','pdd_miss','total','complete_rate'])r['fresh_delivery_'+field]=fr?.['delivery_'+field]??0;}
+    for(const r of rows){const fr=freshMap.get(r.meta_worker_key);for(const field of ['assigned','scanned','completed','impossible','pdd_miss','total','complete_rate'])r['fresh_delivery_'+field]=fr?.['delivery_'+field]??r['fresh_delivery_'+field]??0;}
   }
   if(rows.length)await sbUpsert(env,'meta_realtime_current',rows,'batch_id,meta_worker_key');
-  if(rows.length){
-    const minute = sampleMinute(now);
-    const historyRows = rows.map(r => {
-      const fr = freshMap.get(r.meta_worker_key);
-      const deliveryRemaining = Math.max(0, Number(r.delivery_scanned || 0));
-      const totalRemaining = deliveryRemaining
-        + (batch.wave === "WAVE1" ? 0 : Math.max(0, Number(r.return_pending || 0)))
-        + Math.max(0, Number(r.freshbag_pending || 0));
-      return {
-        batch_id: r.batch_id,
-        sampled_at: now,
-        sample_minute: minute,
-        schedule_date: r.schedule_date,
-        meta_work_date: r.meta_work_date,
-        camp_code: r.camp_code,
-        camp_name: r.camp_name,
-        wave: r.wave,
-        meta_worker_key: r.meta_worker_key,
-        driver_pk: r.driver_pk,
-        coupang_id: r.coupang_id,
-        driver_name: r.driver_name,
-        current_round: r.current_round,
-        expected_rounds: r.expected_rounds,
-        delivery_assigned: r.delivery_assigned,
-        delivery_scanned: r.delivery_scanned,
-        delivery_completed: r.delivery_completed,
-        delivery_impossible: r.delivery_impossible,
-        delivery_pdd_miss: r.delivery_pdd_miss,
-        delivery_total: r.delivery_total,
-        delivery_complete_rate: r.delivery_complete_rate,
-        fresh_delivery_assigned: fr?.delivery_assigned ?? 0,
-        fresh_delivery_scanned: fr?.delivery_scanned ?? 0,
-        fresh_delivery_completed: fr?.delivery_completed ?? 0,
-        fresh_delivery_impossible: fr?.delivery_impossible ?? 0,
-        fresh_delivery_pdd_miss: fr?.delivery_pdd_miss ?? 0,
-        fresh_delivery_total: fr?.delivery_total ?? 0,
-        fresh_delivery_complete_rate: fr?.delivery_complete_rate ?? 0,
-        return_pending: r.return_pending,
-        return_collected: r.return_collected,
-        return_uncollected: Math.max(Number(r.return_uncollected_raw || 0), Number(r.return_absent_raw || 0)),
-        return_total: r.return_total,
-        freshbag_pending: r.freshbag_pending,
-        freshbag_collected: r.freshbag_collected,
-        freshbag_uncollected: r.freshbag_uncollected,
-        freshbag_total: r.freshbag_total,
-        delivery_remaining: deliveryRemaining,
-        total_remaining: totalRemaining,
-        actual_routes: r.actual_routes
-      };
-    });
-    await sbUpsert(env, "meta_realtime_history", historyRows, "batch_id,meta_worker_key,sample_minute");
-  }
-
-  // Earlier route sets create different fallback keys for the same anonymous
-  // META worker. Retire old current rows ONLY after a complete, non-empty
-  // poll succeeds; history remains intact. Completed drivers retain +1 hour.
-  const pruneBeforeMs=Date.now()-120000;
-  const finishedBeforeMs=Date.now()-3600000;
-  const staleCandidate=rows.length>0 && prevRows.some(r=>
-    !byKey.has(r.meta_worker_key) &&
-    Number.isFinite(tsMs(r.last_seen_at)) &&
-    tsMs(r.last_seen_at)<pruneBeforeMs &&
-    (!r.work_completed_at || tsMs(r.work_completed_at)<finishedBeforeMs)
-  );
-  if(staleCandidate){
-    const cutoff=encodeURIComponent(kstIsoAt(pruneBeforeMs));
-    const completedCutoff=encodeURIComponent(kstIsoAt(finishedBeforeMs));
-    await sbDelete(env,
-      `meta_realtime_current?batch_id=eq.${batch.id}&last_seen_at=lt.${cutoff}&or=(work_completed_at.is.null,work_completed_at.lt.${completedCutoff})`
-    );
-  }
+  // Stateful retention: preserve current until transactional finalization; no minute history writes.
 
   const stateRows = await sbGet(env,
     `meta_realtime_current?select=meta_worker_key,driver_pk,coupang_id,driver_name,work_completed_at,completion_method&batch_id=eq.${batch.id}`
@@ -1001,7 +930,7 @@ async function processBatch(env, cookies, batch, directory) {
   const stable = campComplete ? Number(batch.stable_complete_poll_count || 0) + 1 : 0;
   const inferred = matched.some(r => r.completion_method === "stale_tail_30m");
   const batchMethod = campComplete ? (inferred ? "stale_tail_30m" : (batch.completion_method || "exact_2poll")) : null;
-  const shouldFinalize = campComplete && metricsCloseReached(batch);
+  const shouldFinalize = rows.length>0 && campComplete && metricsCloseReached(batch);
 
   await sbPatch(env, `meta_realtime_batch?id=eq.${batch.id}`, {
     meta_camp_codes: codes,
@@ -1612,7 +1541,7 @@ function advanceProgress(prev, d, ret, fb, batch, now) {
     completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
 }
 
-const BUILD_VERSION='2026-10-14-maroowell-auth-parity-v9';
+const BUILD_VERSION='2026-12-04-stateful-retention-v1';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1902,6 +1831,11 @@ const worker={
     const isKeepalive=String(event?.cron||'')==='*/5 * * * *';
     if(isKeepalive){
       ctx.waitUntil((async()=>{
+        // Independent retention maintenance; failures must not prevent session renewal.
+        try {
+          await sbPost(env,'rpc/tn_archive_expired_realtime_batches',{p_limit:5});
+          await sbPost(env,'rpc/tn_compact_realtime_history',{p_limit:3});
+        } catch(e){console.error('TONEST RETENTION',e.message);}
         const state=await sessionState(env);
         if(!state?.cookie_bundle&&!state?.cookie_jar)return;
         const result=await maintainMetaSession(env);
