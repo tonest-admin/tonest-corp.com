@@ -1432,7 +1432,7 @@
       function parseCampInput(value,registeredCamps=CONFIG.camps||[]){
         // Unicode whitespace, punctuation and symbols are separators, not
         // a fixed delimiter list. Also handle the Korean middle-dot key.
-        const tokenize=v=>clean(v).replace(/[\u318d\u119e]/g," ").normalize("NFKC").split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+        const tokenize=v=>clean(v).replace(/[\u318d\u119e\uFE00-\uFE0F\u20E3\u{E0100}-\u{E01EF}]/gu," ").normalize("NFKC").split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
         const tokens=tokenize(value);
         const catalog=new Map();
         let maxLength=0;
@@ -1909,7 +1909,11 @@
         const a=campKey(infoCamp);
         const b=campKey(selectedCamp);
         if(!a||!b)return false;
-        return a===b;
+        if(a===b)return true;
+        // Driver info may contain multiple camps. Use the same Unicode
+        // delimiter parser as the schedule camp selector, not substring matching.
+        const registered=[...(CONFIG.camps||[]),selectedCamp];
+        return parseCampInput(infoCamp,registered).some(camp=>campKey(camp)===b);
       }
 
       function waveMatches(infoWave,selectedWave){

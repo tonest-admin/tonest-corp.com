@@ -179,3 +179,37 @@ test('multi camp edit and save reuse the existing schedule input, preserve scope
  assert.match(src.get('saveAll'),/return saveMultiCampSchedules\(\)/);
  assert.match(src.get('exportMetaExcel'),/state\.dirty\.size\|\|state\.savingMulti/);
 });
+
+test('driver camp membership uses identical Unicode separators in single and multi camp recommendations',()=>{
+ const CONFIG={camps:['대구1','대구2','대구3','대구10','M_용인1','테스트-캠프2'].map(camp=>({camp}))};
+ const state={camp:'대구1',wave:'WAVE1'};
+ const key=v=>clean(v).replace(/[\s_]/g,'').toUpperCase();
+ const {campMatches,accountCampAllowed,isOffSuggestCandidate}=build(
+  ['parseCampInput','campMatches','accountCampAllowed','isOffSuggestCandidate'],
+  {CONFIG,state,clean,campKey:key,explicitWaveMatches:(a,b)=>a===b,
+   isRetiredPosition:p=>p==='퇴사',isSubAccountRole:p=>p==='서브계정'});
+ const separators=[',',' ','/',';','\t','\n','\\','|','·','ㆍ','、','，','／','；','—','_','~','!@#$%^&*+=?','()[]{}<>','🟢','　','\u00a0','☑️','👩‍💻','\u200b'];
+ for(const separator of separators){
+  const camp=['대구1','대구3','대구1'].join(separator);
+  const account={camp,wave:'WAVE1',position:'기사',accountType:'본계정'};
+  for(const selected of ['대구1','대구3']){
+   state.camp=selected;
+   assert.equal(campMatches(camp,selected),true,separator+selected);
+   assert.equal(accountCampAllowed(account),true,separator+selected);
+   assert.equal(isOffSuggestCandidate(account),true,separator+selected);
+  }
+  state.camp='대구2';
+  assert.equal(accountCampAllowed(account),false);
+  assert.equal(isOffSuggestCandidate(account),false);
+ }
+ assert.equal(campMatches('대구10 / 대구3','대구1'),false);
+ assert.equal(campMatches('대구１ / 대구3','대구1'),true);
+ assert.equal(campMatches('M_용인1 / 테스트-캠프2','M_용인1'),true);
+ assert.equal(campMatches('M_용인1 / 테스트-캠프2','테스트-캠프2'),true);
+ assert.equal(campMatches('대구 백업','대구1'),false);
+ assert.equal(campMatches('전국 백업','대구1'),false);
+ assert.equal(campMatches('','대구1'),false);
+ state.camp='대구3';
+ assert.equal(isOffSuggestCandidate({camp:'대구1, 대구3',wave:'WAVE2',position:'기사',accountType:'본계정'}),false);
+ assert.equal(isOffSuggestCandidate({camp:'대구1, 대구3',wave:'WAVE1',position:'퇴사',accountType:'본계정'}),false);
+});
