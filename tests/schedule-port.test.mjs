@@ -63,7 +63,7 @@ test('source parity: original schedule UI functions preserved after branding',()
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
  // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
- const intentionallyAdapted=new Set(['isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
+ const intentionallyAdapted=new Set(['applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
@@ -227,3 +227,5 @@ test('blank row predicate unchanged and save request includes auto-off scope',()
  assert.match(actual.get('isBlankScheduleSaveRow'),/return row\?\.is_active===false && !clean\(row\?\.driver_name\) && !clean\(row\?\.driver_display_name\);/);
  assert.match(actual.get('isBlankScheduleSaveRow'),/body:JSON\.stringify\(\{rows:payload,auto_off:autoOffSaveScope\(\)\}\)/);
 });
+
+test('off-duty color change preserves pale red on board and image',()=>{const f=sourceFunctions(page,'      ');assert.match(f.get('applyInputVisual'),/isOff\?"#fee2e2"/);assert.match(f.get('copyImage'),/off\?"#fee2e2"/);});
