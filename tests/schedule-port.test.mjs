@@ -62,12 +62,12 @@ test('source parity: original schedule UI functions preserved after branding',()
  const actual=sourceFunctions(page,'      ');
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
- const intentionallyAdapted=new Set(['campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
+ const intentionallyAdapted=new Set(['bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
  assert(parity.worker_functions_same_after_branding>=65);
- const intentionallyAdapted=new Set(['nativeMetaScheduleRows','json']);
+ const intentionallyAdapted=new Set(['nativeMetaScheduleRows','json','prepareNativeMetaTransfer']);
  for(const [name,hash] of Object.entries(parity.worker_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(functions.get(name)),hash,name);
  for(const name of ['getMetaCurrentSchedule','uploadMetaScheduleExcel','continueMetaScheduleUpload','getMetaWorkflowStatus','saveScheduleRows','nativeMetaScheduleRows'])assert(functions.has(name),name);
  for(const name of ['uploadMetaScheduleForDate','uploadMetaSchedulesForDates','verifyMetaScheduleState','buildMetaUploadWorkbook','collapseUniformChildSchedulesForDisplay'])assert(parity.front_unchanged_functions[name],name);

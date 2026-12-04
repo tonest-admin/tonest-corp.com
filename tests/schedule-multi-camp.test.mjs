@@ -213,3 +213,26 @@ test('driver camp membership uses identical Unicode separators in single and mul
  assert.equal(isOffSuggestCandidate({camp:'대구1, 대구3',wave:'WAVE2',position:'기사',accountType:'본계정'}),false);
  assert.equal(isOffSuggestCandidate({camp:'대구1, 대구3',wave:'WAVE1',position:'퇴사',accountType:'본계정'}),false);
 });
+
+test('automatic off is scoped to planned dates and excludes backup working in another camp or wave',()=>{
+ const {attendanceRowKey,mergeAttendanceRows,autoOffRows}=build(['attendanceRowKey','mergeAttendanceRows','autoOffRows']);
+ const date='2026-12-27',future='2026-12-28',camps=['광주1','광주2','광주10'];
+ const driver=(name,camp,wave='야간',extra={})=>({person_name:name,camp_code:camp,wave,coupang_id:name.toLowerCase(),position_title:'팀원',...extra});
+ const drivers=[driver('Alice','광주1 ☑️ 광주2'),driver('Bob','광주1'),driver('Carol','광주1','주/야'),driver('Retired','광주1','야간',{is_resigned:true}),driver('Other','광주10'),driver('New','광주1','야간',{hire_date:'2027-01-01'})];
+ const work=(camp,name,wave='WAVE1')=>({schedule_date:date,camp,wave,route_label:'112A',driver_name:name,driver_coupang_id:name.toLowerCase(),is_active:true});
+ const base=[work('광주1','Bob'),work('광주2','Alice')];
+ const targets=[{schedule_date:date,camp:'광주1',wave:'WAVE1'},{schedule_date:future,camp:'광주1',wave:'WAVE1'}];
+ const rows=autoOffRows(base,[],drivers,targets,camps,'2026-12-04');
+ assert.equal(rows.length,1);assert.equal(rows[0].driver_display_name,'Carol');assert.equal(rows[0].memo,'AUTO_OFF');
+ const noOff=autoOffRows([...base,rows[0]], [work('광주2','Carol','WAVE2')],drivers,targets,camps,'2026-12-04');
+ assert.equal(noOff[0].is_active,false);
+ assert.equal(autoOffRows(base,[],drivers,targets,camps,'2026-12-29').length,0);
+});
+test('multi META transfers reset all camps before applying and verify all before advancing',()=>{
+ const source=src.get('uploadMultiCampMeta');
+ assert.match(source,/for\(const plan of day\)/);
+ assert(source.indexOf('phase:"reset"')<source.indexOf('phase:"apply"'));
+ assert(source.indexOf('phase:"apply"')<source.indexOf('plan.actual.filter'));
+ assert.match(src.get('openMetaUploadDatePicker'),/state\.camps\.join/);
+ assert.match(src.get('uploadMetaSchedulesForDates'),/return uploadMultiCampMeta\(dates\)/);
+});
