@@ -1,0 +1,131 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+import path from 'node:path';
+import {fileURLToPath} from 'node:url';
+
+const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
+const page=fs.readFileSync(path.join(root,'public','tonest_schedule'),'utf8');
+function functions(s){
+  const m=[...s.replace(/\r\n?/g,'\n').matchAll(/^      (?:async )?function (\w+)\(/gm)];
+  const normalized=s.replace(/\r\n?/g,'\n');
+  return new Map(m.map((v,i)=>[v[1],normalized.slice(v.index,m[i+1]?.index??normalized.length)]));
+}
+const src=functions(page);
+function build(names,globals={}){
+  const ctx=vm.createContext({console,Date,Set,Map,URLSearchParams,window:{},...globals});
+  vm.runInContext(names.map(name=>{
+    assert(src.has(name),'function not found: '+name);
+    return src.get(name);
+  }).join('\n')+'\nthis.fns={'+names.join(',')+'};',ctx);
+  return ctx.fns;
+}
+const clean=v=>String(v??'').trim();
+const normalizeRouteLabel=v=>clean(v).replace(/[^a-zA-Z0-9가-힣]/g,'').toUpperCase();
+const sortText=(a,b)=>String(a).localeCompare(String(b));
+const dates=['2026-11-08','2026-11-09'];
+const groups=[
+ {camp:'대구1',routes:[{route_label:'804C',parent_route_label:'804C',is_active:true}],
+  schedules:[{schedule_date:dates[0],route_label:'804C',driver_display_name:'Alice',driver_coupang_id:'alice',is_active:true}]},
+ {camp:'대구2',routes:[{route_label:'804C',parent_route_label:'804C',is_active:true}],
+  schedules:[{schedule_date:dates[0],route_label:'804C',driver_display_name:'Bob',driver_coupang_id:'bob',is_active:true},
+   {schedule_date:dates[1],route_label:'휴무자',driver_display_name:'Bob',driver_coupang_id:'bob',is_active:true}]}
+];
+function context(override={}){
+ const downloads=[];
+ const state={camps:['대구1','대구2'],wave:'WAVE1',weekDates:dates,multiCampData:groups,
+   metaInfoAccountsByName:new Map(),multiExportBusy:false};
+ const els={btnExcelDateGenerate:{disabled:false}};
+ const XLSX={utils:{
+   book_new:()=>({worksheets:[]}),
+   aoa_to_sheet:aoa=>{const ws={};
+     for(let row=0;row<aoa.length;row++)for(let col=0;col<aoa[row].length;col++){
+       ws[String.fromCharCode(65+col)+(row+1)]={v:aoa[row][col],t:'s'};
+     }
+     return ws;
+   },
+   book_append_sheet:(wb,ws,name)=>wb.worksheets.push({ws,name})
+ },writeFile:(wb,name)=>downloads.push({wb,name})};
+ const globals={state,els,window:{XLSX},XLSX,clean,keyOf:v=>clean(v).toUpperCase(),
+   campKey:v=>clean(v).replace(/[_\s]/g,'').toUpperCase(),
+   metaCampName:clean,normalizeRouteLabel,normalizeDateInput:clean,
+   metaRotationByWave:()=> 'D1,D2,F3',
+   routeBaseLabel:(a,b)=>clean(a)+clean(b),isOffRoute:v=>normalizeRouteLabel(v)==='휴무자',
+   splitPersonNames:v=>clean(v).split(/[,;\n/]+/).map(clean).filter(Boolean),
+   resolveMetaAdminExportIdentity:(name,source)=>({name,id:clean(source?.driver_coupang_id||name.toLowerCase())}),
+   ensureGlobalInfoAccountsForNames:async()=>true,
+   sortText,forceMetaAdminCellTypes:(ws,len)=>{for(let i=2;i<=len;i++){ws['A'+i].t='n';ws['A'+i].z='mm-dd-yy';ws['C'+i].t='s'}},
+   META_VENDOR_NAME:'주식회사 투네스트/TONET',META_BUSINESS_NO:'1658803281',
+   excelFileDatePart:arr=>arr.join('_'),setStatus:()=>{},
+   ...override};
+ return {globals,state,els,downloads};
+}
+test('camp input accepts comma semicolon and newline and deduplicates',()=>{
+ const {parseCampInput}=build(['parseCampInput'],{clean,campKey:v=>clean(v).replace(/\s|_/g,'').toUpperCase()});
+ assert.deepEqual(Array.from(parseCampInput('대구1, 대구2;대구3\n대구1')),['대구1','대구2','대구3']);
+});
+test('multi camp rows stay isolated even when route labels match and missing dates become off-duty',()=>{
+ const {globals}=context();
+ const {multiCampMetaRows}=build(['multiCampMetaRows'],globals);
+ const rows=groups.flatMap(g=>multiCampMetaRows(g,dates));
+ assert.equal(rows.length,4);
+ assert.equal(rows.find(x=>x.camp==='대구1'&&x.date===dates[0]).id,'alice');
+ assert.equal(rows.find(x=>x.camp==='대구2'&&x.date===dates[0]).id,'bob');
+ assert.equal(rows.find(x=>x.camp==='대구1'&&x.date===dates[1]).status,'휴무');
+ assert.equal(rows.find(x=>x.camp==='대구2'&&x.date===dates[1]).status,'휴무');
+ assert.deepEqual(Array.from(rows.find(x=>x.camp==='대구2'&&x.date===dates[1]).routes),[]);
+});
+test('multi XLSX creates Sheet0 once, with correct camp per row, 10 columns, blank off-duty routes and date types',async()=>{
+ const {globals,downloads,state,els}=context();
+ const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
+ globals.multiCampMetaRows=multiCampMetaRows;
+ await exportMultiCampMetaExcel(dates);
+ assert.equal(downloads.length,1);
+ const {wb,name}=downloads[0];
+ assert.equal(wb.worksheets[0].name,'Sheet0');
+ assert(name.includes('대구1_대구2'));
+ const ws=wb.worksheets[0].ws;
+ assert.deepEqual(Array.from({length:10},(_,i)=>ws[String.fromCharCode(65+i)+'1'].v),
+ ['업무일','벤더명','사업자등록번호','캠프명','웨이브','이름','아이디','업무상태','회전','업무라우트']);
+ assert.equal(ws.C2.t,'s');
+ assert.equal(ws.A2.z,'mm-dd-yy');
+ const records=Array.from({length:4},(_,i)=>Object.fromEntries('ABCDEFGHIJ'.split('').map(col=>[col,ws[col+(i+2)].v])));
+ assert.deepEqual(new Set(records.map(r=>r.D)),new Set(['대구1','대구2']));
+ assert(records.every(r=>r.B==='주식회사 투네스트/TONET'&&r.C==='1658803281'));
+ assert(records.filter(r=>r.H==='휴무').every(r=>r.I===''&&r.J===''));
+ assert.equal(state.multiExportBusy,false);
+ assert.equal(els.btnExcelDateGenerate.disabled,false);
+});
+test('second export request while first is in flight does not duplicate file',async()=>{
+ let resume;let calls=0;
+ const blocker=new Promise(resolve=>{resume=resolve});
+ const {globals,downloads,state}=context({ensureGlobalInfoAccountsForNames:async()=>{
+   calls++;await blocker;
+ }});
+ const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
+ globals.multiCampMetaRows=multiCampMetaRows;
+ const first=exportMultiCampMetaExcel(dates);
+ await exportMultiCampMetaExcel(dates);
+ assert.equal(calls,1);
+ resume();
+ await first;
+ assert.equal(downloads.length,1);
+ assert.equal(state.multiExportBusy,false);
+});
+test('failed account lookup releases busy state and download is not attempted',async()=>{
+ const {globals,state,downloads,els}=context({ensureGlobalInfoAccountsForNames:async()=>{throw Error('account lookup failed')}});
+ const {multiCampMetaRows,exportMultiCampMetaExcel}=build(['multiCampMetaRows','exportMultiCampMetaExcel'],globals);
+ globals.multiCampMetaRows=multiCampMetaRows;
+ await assert.rejects(()=>exportMultiCampMetaExcel(dates),/account lookup failed/);
+ assert.equal(downloads.length,0);
+ assert.equal(state.multiExportBusy,false);
+ assert.equal(els.btnExcelDateGenerate.disabled,false);
+});
+test('account lookup has bounded request time and clears its timeout',()=>{
+ const text=page.slice(page.indexOf('async function loadAllMaroowellInfoRowsForAccountLookup'),page.indexOf('async function ensureGlobalInfoAccountsForNames'));
+ assert.match(text,/AbortController/);
+ assert.match(text,/setTimeout\(\(\)=>controller.abort\(\),12000\)/);
+ assert.match(text,/signal:controller.signal/);
+ assert.match(text,/clearTimeout\(deadline\)/);
+});

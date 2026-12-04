@@ -274,6 +274,15 @@
     table.scheduleTable{width:100%;border-collapse:separate;border-spacing:0;table-layout:fixed;background:#0f1728}
     .scheduleTable th,.scheduleTable td{border-right:1px solid rgba(255,255,255,.12);border-bottom:1px solid rgba(255,255,255,.12);text-align:center;vertical-align:middle}
     .scheduleTable th:last-child,.scheduleTable td:last-child{border-right:none}
+    .multiCampSection{margin:12px 4px 20px;border:1px solid #cadbd7;border-radius:14px;overflow:hidden;background:#fff;box-shadow:0 4px 16px rgba(12,41,42,.07)}
+    .multiCampHeading{padding:11px 14px;display:flex;align-items:center;gap:16px;background:#e6f6f2;color:#183b37;border-bottom:1px solid #cadbd7}
+    .multiCampHeading strong{font-size:16px;font-weight:950}
+    .multiCampHeading span{font-size:11px;font-weight:800;color:#466b65}
+    .multiCampTableWrap{overflow-x:auto}
+    .multiCampTable{min-width:1000px;width:100%;border-collapse:collapse}
+    .multiCampTable th,.multiCampTable td{border:1px solid #d8e4e0;padding:10px 8px;line-height:1.35}
+    .multiCampTable .routeCell{width:140px;text-align:center;font-weight:900}
+    .multiCampTable .multiCell{text-align:center;white-space:nowrap;font-size:12px;color:#20332f;font-weight:750}
     .scheduleTable tr:last-child td{border-bottom:none}
     .scheduleTable th{min-height:54px;padding:7px 6px;background:var(--head);color:#fff;font-size:13px;font-weight:1000;line-height:1.15;white-space:nowrap}
     .scheduleTable th.sun{color:#ff4444}
@@ -284,6 +293,15 @@
 
     .weekCell{width:120px;background:var(--week)!important;color:#111827!important;font-size:16px!important;font-weight:1000!important}
     .campCell{width:110px;background:var(--camp)!important;color:#0f172a!important;font-size:17px!important;font-weight:1000!important}
+    .multiCampSection{margin:10px 0 18px;border:1px solid #c9dbd8;border-radius:12px;overflow:hidden;background:#fff}
+    .multiCampHeading{display:flex;align-items:center;gap:12px;position:sticky;left:0;padding:10px 14px;background:#def3ef;border-bottom:1px solid #b8d3cd;color:#123e37}
+    .multiCampHeading strong{font-size:17px;font-weight:950}
+    .multiCampHeading span{font-size:12px;font-weight:750;color:#45655f}
+    .multiCampTableWrap{overflow-x:auto}
+    .multiCampTable{width:100%;min-width:1050px;border-collapse:collapse}
+    .multiCampTable th,.multiCampTable td{border:1px solid #d5e2df;padding:9px 10px;font-size:12px;text-align:center;white-space:nowrap}
+    .multiCampTable .routeCell{min-width:140px;text-align:left;padding-left:12px}
+    .multiCell{font-weight:750;color:#223d38;background:#fff}
     .routeHead{width:160px}
     .routeCell{width:160px;padding:0;background:var(--route);color:#111827;font-weight:1000}
     .routeCell.off{background:#fecaca;color:#7f1d1d}
@@ -1168,9 +1186,9 @@
     <section id="toolbar" class="toolbar">
       <div class="field">
         <label for="campInput">Camp</label>
-        <select id="campInput" class="select">
-          <option value="">캠프 선택</option>
-        </select>
+        <input id="campInput" class="input" type="text" list="campOptions" placeholder="대구1,대구2,대구3" autocomplete="off" aria-describedby="multiCampHint" />
+        <datalist id="campOptions"></datalist>
+        <small id="multiCampHint" style="display:block;font-size:10px;color:#526663">쉼표·세미콜론·줄바꿈으로 복수 캠프 입력 후 불러오기</small>
       </div>
 
       <div class="field">
@@ -1385,14 +1403,16 @@
 
       const state = {
         session:null,email:"",userId:"",accessToken:"",
-        camp:"",wave:"WAVE2",
+        camp:"",camps:[],multiCampData:[],wave:"WAVE2",
         baseDate:todayIso(),weekStart:"",weekEnd:"",weekDates:[],isoYear:0,isoWeek:0,weekLabel:"",
         routesRaw:[],routeParents:[],displayRows:[],routeLookup:new Map(),
         schedules:[],scheduleMap:new Map(),
         driversRaw:[],driverAccounts:[],accountByDisplay:new Map(),accountByExportName:new Map(),accountById:new Map(),metaInfoAccountsByName:new Map(),personColorMap:new Map(),
         expanded:new Set(),dirty:new Map(),loading:false,suggestInput:null,dayClipboard:null,
         updateStatus:null,
-        metaUploadBusy:false
+        metaUploadBusy:false,
+        metaExportBusy:false,
+        multiExportBusy:false
       };
 
       const supabase = (SUPABASE_URL && SUPABASE_ANON_KEY && window.supabase)
@@ -1410,6 +1430,20 @@
         return item?.waves?.length===1?item.waves[0]:"";
       }
 
+      function parseCampInput(value){
+        const items=clean(value).split(/[,;，；\n]+/).map(clean).filter(Boolean);
+        const result=[],seen=new Set();
+        for(const item of items){const key=campKey(item);if(!seen.has(key)){seen.add(key);result.push(item)}}
+        return result;
+      }
+      function multipleCampMode(){return state.camps.length>1}
+      function validateCampInput(camps){
+        if(camps.length>15)throw new Error("최대 15개 캠프까지 조회할 수 있습니다.");
+        const known=new Map((CONFIG.camps||[]).map(r=>[campKey(r.camp),r.camp]));
+        const missing=camps.filter(c=>!known.has(campKey(c)));
+        if(missing.length)throw new Error("존재하지 않는 캠프: "+missing.join(", "));
+        return camps.map(c=>known.get(campKey(c)));
+      }
       function syncWaveFromCamp(){
         const wave=waveForCamp(els?.campInput?.value);
         if(wave){
@@ -1632,7 +1666,7 @@
         renderHeader();
         updatePills();
         renderWeekOptions();
-        if(shouldLoad && state.camp)loadAll();
+        if(shouldLoad && state.camps.length)loadAll();
       }
 
       function renderWeekOptions(){
@@ -2363,8 +2397,10 @@
           return appendInfoRowsToDrivers(state._mwInfoRowsForLookup || []);
         }
 
+        const controller=new AbortController();
+        const deadline=setTimeout(()=>controller.abort(),12000);
         try{
-          const json = await apiFetch("/schedule/info-accounts");
+          const json = await apiFetch("/schedule/info-accounts",{signal:controller.signal});
           const data = Array.isArray(json.rows) ? json.rows : [];
 
           state._mwInfoAccountLookupLoaded = true;
@@ -2375,6 +2411,8 @@
         }catch(e){
           console.warn("[MetaAdmin Excel] maroowell_info backend lookup failed", e);
           return 0;
+        }finally{
+          clearTimeout(deadline);
         }
       }
 
@@ -2898,12 +2936,18 @@
       }
 
       async function loadAll(){
-        state.camp=clean(els.campInput.value);
-        state.wave=waveForCamp(state.camp) || normalizeWave(els.waveSelect.value);
+        if(state.dirty.size&&!confirm("미저장 스케줄 변경사항이 있습니다. 저장하지 않고 다른 캠프/주차를 불러올까요?"))return false;
+        let camps;
+        try{camps=validateCampInput(parseCampInput(els.campInput.value))}
+        catch(e){setStatus("캠프 선택 오류: "+e.message);alert(e.message);return false}
+        if(!camps.length){alert("캠프명을 입력하세요. 예: 대구1,대구2,대구3");return false}
+        state.camps=camps;
+        state.camp=camps.length===1?camps[0]:"";
+        state.wave=(camps.length===1?waveForCamp(state.camp):"")||normalizeWave(els.waveSelect.value);
         els.waveSelect.value=state.wave;
         updateWeekState();
-
-        if(!state.camp){alert("Camp를 입력하세요.");return}
+        if(multipleCampMode())return loadMultipleCamps();
+        state.multiCampData=[];
 
         hideSuggest();
         state.loading=true;
@@ -2944,6 +2988,14 @@
       }
 
       function render(){
+        if(multipleCampMode()){
+          renderMultiCamp();
+          renderHeader();
+          updatePills();
+          return;
+        }
+        els.btnMetaUpload.disabled=false;
+        els.btnImportWeek.disabled=false;
         buildDisplayRows();
         renderHeader();
         renderTable();
@@ -2951,7 +3003,7 @@
       }
 
       function renderHeader(){
-        els.boardTitle.textContent=`${state.camp||"-"} / ${waveLabel(state.wave)}`;
+        els.boardTitle.textContent=(multipleCampMode()?state.camps.join(", "):state.camp||"-")+" / "+waveLabel(state.wave);
         els.boardSubTitle.textContent=`${weekRangeLabel()} · ${state.weekLabel} · ${state.wave}`;
       }
 
@@ -2969,6 +3021,169 @@
       function rowForCell(date,routeLabel){
         const normalized=normalizeRouteLabel(routeLabel);
         return state.dirty.get(scheduleKey(date,normalized)) || state.scheduleMap.get(scheduleLookupKey(date,normalized)) || null;
+      }
+
+      // Integrated read-only camp view. Every group retains its own camp identity.
+      function renderMultiCamp(){
+        const query=clean(els.searchInput.value).toUpperCase();
+        const groups=state.multiCampData.map(entry=>{
+          const assigned=new Map();
+          for(const r of entry.schedules){
+            if(r.is_active===false)continue;
+            const date=normalizeDateInput(r.schedule_date);
+            const label=normalizeRouteLabel(r.route_label);
+            const val=clean(r.driver_display_name||r.driver_name);
+            if(date&&label)assigned.set(date+"||"+label,val);
+          }
+          const codes=new Set(entry.routes.filter(r=>r.is_active!==false)
+            .map(r=>normalizeRouteLabel(r.route_label||routeBaseLabel(r.route,r.sub))).filter(Boolean));
+          for(const r of entry.schedules)if(r.is_active!==false)codes.add(normalizeRouteLabel(r.route_label));
+          codes.add(normalizeRouteLabel(OFF_ROUTE_LABEL));
+          const codesShown=[...codes].sort((a,b)=>isOffRoute(a)?-1:isOffRoute(b)?1:sortText(a,b))
+            .filter(label=>!query||label.includes(query)||state.weekDates.some(d=>
+              (assigned.get(d+"||"+label)||"").toUpperCase().includes(query)));
+          const dayHeads=state.weekDates.map(d=>"<th>"+esc(dateLabel(d))+"</th>").join("");
+          const body=codesShown.map(label=>{
+            const cells=state.weekDates.map(d=>"<td class=\"multiCell\">"+
+              esc(assigned.get(d+"||"+label)||"—")+"</td>").join("");
+            return "<tr><td class=\"routeCell"+(isOffRoute(label)?" off":"")+"\">"+
+              esc(label)+"</td>"+cells+"</tr>";
+          }).join("");
+          return "<section class=\"multiCampSection\"><div class=\"multiCampHeading\"><strong>"+
+            esc(entry.camp)+"</strong><span>"+esc(waveLabel(state.wave))+
+            " · 라우트 "+codesShown.length+"개 · 스케줄 "+entry.schedules.length+
+            "건</span></div><div class=\"multiCampTableWrap\"><table class=\"scheduleTable multiCampTable\">"+
+            "<thead><tr><th>라우트</th>"+dayHeads+"</tr></thead><tbody>"+body+"</tbody></table></div></section>";
+        });
+        els.tableHost.innerHTML=groups.join("")||'<div class="emptyBoard">조회된 캠프가 없습니다.</div>';
+        els.btnSave.disabled=true;
+        els.btnMetaUpload.disabled=true;
+        els.btnImportWeek.disabled=true;
+      }
+
+      async function loadMultipleCamps(){
+        hideSuggest();
+        state.dirty.clear();
+        state.loading=true;
+        state.multiCampData=[];
+        state.routesRaw=[];
+        state.schedules=[];
+        state.scheduleMap.clear();
+        setUpdateStatusEmpty();
+        setState("warn","LOAD");
+        setStatus(state.camps.length+"개 캠프를 조회하는 중...");
+        els.btnLoad.disabled=true;
+        els.btnSave.disabled=true;
+        els.btnMetaUpload.disabled=true;
+        els.btnImportWeek.disabled=true;
+        try{
+          // Do not show partially loaded data if any camp request fails.
+          const groups=await Promise.all(state.camps.map(async camp=>{
+            const params=new URLSearchParams({camp,wave:state.wave,week_start:state.weekStart});
+            const j=await apiFetch("/schedule/week?"+params.toString());
+            return {camp,routes:j.routes||[],schedules:j.schedules||[],drivers:j.drivers||[]};
+          }));
+          state.multiCampData=groups;
+          state.driversRaw=(groups[0]?.drivers||[]).map(normalizeDriverRow);
+          buildDriverAccounts();
+          render();
+          setState("ok","READY");
+          setStatus("통합 조회 완료: "+groups.length+"개 캠프 · 스케줄 "+
+            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 조회·엑셀 생성 전용");
+          return true;
+        }catch(e){
+          state.multiCampData=[];
+          setState("err","ERROR");
+          setStatus("복수 캠프 조회 실패: "+(e?.message||e));
+          alert("복수 캠프 조회 실패: "+(e?.message||e));
+          return false;
+        }finally{
+          state.loading=false;
+          els.btnLoad.disabled=false;
+        }
+      }
+
+      function multiCampMetaRows(entry,dates){
+        const roster=new Map(),days=new Map(),routeParent=new Map();
+        for(const r of entry.routes){
+          const label=normalizeRouteLabel(r.route_label||routeBaseLabel(r.route,r.sub));
+          const parent=normalizeRouteLabel(r.parent_route_label||routeBaseLabel(r.route,r.sub)||label);
+          if(label)routeParent.set(label,parent||label);
+        }
+        for(const r of entry.schedules){
+          if(r.is_active===false)continue;
+          const date=normalizeDateInput(r.schedule_date);
+          if(!state.weekDates.includes(date))continue;
+          const label=normalizeRouteLabel(r.route_label);
+          const isOff=isOffRoute(label);
+          const raw=clean(r.driver_display_name||r.driver_name);
+          const names=isOff?splitPersonNames(raw):[raw];
+          for(const person of names.filter(Boolean)){
+            // A multi-name off cell has no reliable single account ID.
+            const source=isOff&&names.length>1?{}:r;
+            const identity=resolveMetaAdminExportIdentity(person,source);
+            const id=clean(identity.id);
+            if(!id)throw new Error(entry.camp+" / "+date+" / "+person+": 쿠팡 ID 미확인");
+            const key=keyOf(id);
+            if(!roster.has(key))roster.set(key,{name:clean(identity.name),id});
+            const day=days.get(date)||new Map();
+            const prior=day.get(key);
+            const status=isOff?"휴무":"출근";
+            if(prior&&prior.status!==status)
+              throw new Error(entry.camp+" / "+date+" / "+person+": 출근·휴무 중복");
+            const route=routeParent.get(label)||label;
+            if(!prior)day.set(key,{date,camp:entry.camp,name:clean(identity.name),id,status,routes:isOff?[]:[route]});
+            else if(!isOff&&!prior.routes.includes(route))prior.routes.push(route);
+            days.set(date,day);
+          }
+        }
+        const result=[];
+        for(const date of dates){
+          const day=days.get(date)||new Map();
+          for(const [key,person] of roster){
+            const found=day.get(key);
+            result.push(found?
+              {...found,routes:found.status==="휴무"?[]:found.routes.sort(sortText)}:
+              {date,camp:entry.camp,...person,status:"휴무",routes:[]});
+          }
+        }
+        return result;
+      }
+
+      async function exportMultiCampMetaExcel(dates){
+        if(state.multiExportBusy)return;
+        if(!window.XLSX)throw new Error("엑셀 생성 라이브러리를 불러오지 못했습니다.");
+        if(dates.length>7||!dates.length)throw new Error("엑셀 날짜는 같은 주차에서 최대 7일까지만 선택하세요.");
+        state.multiExportBusy=true;
+        if(els.btnExcelDateGenerate)els.btnExcelDateGenerate.disabled=true;
+        try{
+        const nameList=state.multiCampData.flatMap(g=>g.schedules.flatMap(r=>
+          isOffRoute(r.route_label)?
+            splitPersonNames(r.driver_display_name||r.driver_name):
+            [clean(r.driver_display_name||r.driver_name)]));
+        await ensureGlobalInfoAccountsForNames(nameList);
+        const rows=state.multiCampData.flatMap(g=>multiCampMetaRows(g,dates));
+        if(rows.length>15000)throw new Error("엑셀 행 수가 15,000건을 넘습니다. 캠프나 기간을 나눠 생성하세요.");
+        rows.sort((a,b)=>a.date.localeCompare(b.date)||sortText(a.camp,b.camp)||sortText(a.name,b.name));
+        if(!rows.length)throw new Error("선택한 날짜에 엑셀 생성 대상 기사가 없습니다.");
+        const headers=["업무일","벤더명","사업자등록번호","캠프명","웨이브","이름","아이디","업무상태","회전","업무라우트"];
+        const aoa=[headers,...rows.map(r=>[
+          r.date,META_VENDOR_NAME,String(META_BUSINESS_NO),metaCampName(r.camp),
+          state.wave,r.name,r.id,r.status,r.status==="휴무"?"":metaRotationByWave(state.wave),
+          r.status==="휴무"?"":r.routes.join(",")
+        ])];
+        const wb=XLSX.utils.book_new(),ws=XLSX.utils.aoa_to_sheet(aoa);
+        forceMetaAdminCellTypes(ws,aoa.length);
+        ws["!cols"]=[{wch:14},{wch:26},{wch:17},{wch:13},{wch:11},{wch:14},{wch:20},{wch:12},{wch:17},{wch:35}];
+        ws["!autofilter"]={ref:"A1:J"+aoa.length};
+        XLSX.utils.book_append_sheet(wb,ws,"Sheet0");
+        XLSX.writeFile(wb,"투네스트_META_"+state.camps.join("_")+"_"+state.wave+"_"+
+          excelFileDatePart(dates)+".xlsx",{bookType:"xlsx",bookSST:true,cellDates:false});
+        setStatus("엑셀 생성 완료: "+state.camps.length+"개 캠프 · "+rows.length+"행");
+        }finally{
+          state.multiExportBusy=false;
+          if(els.btnExcelDateGenerate)els.btnExcelDateGenerate.disabled=false;
+        }
       }
 
       function renderTable(){
@@ -3534,7 +3749,7 @@
       }
 
       function updatePills(){
-        const routeCount=state.displayRows.filter(r=>!r.isOff).length;
+        const routeCount=multipleCampMode()?state.multiCampData.reduce((n,g)=>n+new Set(g.routes.filter(r=>r.is_active!==false).map(r=>normalizeRouteLabel(r.route_label||routeBaseLabel(r.route,r.sub))).filter(Boolean)).size,0):state.displayRows.filter(r=>!r.isOff).length;
         els.rowPill.textContent=`라우트 ${routeCount}`;
         els.dirtyPill.textContent=`미저장 ${state.dirty.size}`;
       }
@@ -3615,6 +3830,7 @@
       }
 
       async function saveAll(){
+        if(multipleCampMode()){alert("복수 캠프는 통합 조회 전용입니다. 수정·저장은 캠프 하나만 입력하세요.");return}
         if(!state.camp||!state.weekDates.length){alert("먼저 불러오기를 해주세요.");return}
 
         try{
@@ -4034,7 +4250,7 @@
         }
 
         const dates=state.weekDates.slice();
-        els.excelDateDesc.textContent=`${state.camp || "-"} / ${waveLabel(state.wave)} / ${weekRangeLabel()} 중 엑셀로 생성할 일자를 선택하세요. 여러 날짜를 선택할 수 있습니다.`;
+        els.excelDateDesc.textContent=`${(multipleCampMode()?state.camps.join(", "):state.camp)||"-"} / ${waveLabel(state.wave)} / ${weekRangeLabel()} 중 엑셀로 생성할 일자를 선택하세요. 여러 날짜를 선택할 수 있습니다.`;
         els.excelDateList.innerHTML=dates.map(date=>{
           const pddDate=pddDateForScheduleDate(date);
           const count=countMetaRowsForScheduleDate(date);
@@ -4062,11 +4278,22 @@
       }
 
       function countMetaRowsForScheduleDate(scheduleDate){
+        if(multipleCampMode())return state.multiCampData.reduce((n,entry)=>
+          n+new Set(entry.schedules.filter(r=>r.is_active!==false &&
+            normalizeDateInput(r.schedule_date)===normalizeDateInput(scheduleDate))
+            .flatMap(r=>isOffRoute(r.route_label)?
+              splitPersonNames(r.driver_display_name||r.driver_name):
+              [clean(r.driver_coupang_id||r.driver_display_name||r.driver_name)])
+            .filter(Boolean)).size,0);
         // Date-picker preview remains usable before the server-side ID lookup completes.
         return collectMetaSampleRows({scheduleDates:[scheduleDate],validateIds:false}).length;
       }
 
       async function exportMetaExcel(){
+        if(multipleCampMode()){
+          if(!state.multiCampData.length){alert("먼저 불러오기를 해주세요.");return}
+          openExcelDatePicker();return;
+        }
         if(!window.XLSX){
           alert("엑셀 생성 라이브러리를 불러오지 못했습니다.");
           return;
@@ -4159,7 +4386,7 @@
           return;
         }
 
-        if(!state.camp||!state.weekDates.length){
+        if(!state.camps.length||!state.weekDates.length){
           alert("먼저 불러오기를 해주세요.");
           return;
         }
@@ -4171,6 +4398,11 @@
 
         hideSuggest();
         closeExcelDatePicker();
+        if(multipleCampMode()){
+          try{await exportMultiCampMetaExcel(selectedDates)}
+          catch(e){setStatus("엑셀 생성 실패: "+(e?.message||e));alert("엑셀 생성 실패: "+(e?.message||e))}
+          return;
+        }
 
         setStatus(`엑셀 계정 정보를 확인하는 중입니다: ${selectedDates.length}개 일자`);
         await ensureGlobalInfoAccountsForNames(metaDisplayNamesOnBoard());
@@ -4236,6 +4468,7 @@
       }
 
       function openMetaUploadDatePicker(){
+        if(multipleCampMode()){alert("복수 캠프에서는 META 자동 전송을 하지 않습니다. 통합 XLSX를 생성하거나 단일 캠프에서 전송하세요.");return}
         if(!els.metaUploadDateModal||!els.metaUploadDateList)return;
         if(!state.camp||!state.weekDates.length){
           alert("먼저 불러오기를 해주세요.");
@@ -4245,7 +4478,7 @@
 
         els.metaUploadDateDesc.textContent=`${state.camp || "-"} / ${waveLabel(state.wave)} / ${weekRangeLabel()} · 전송할 일자를 하나 이상 선택하세요. 선택한 날짜는 순서대로 처리하며, 각 업무일의 기존 등록자를 전부 휴무 처리한 뒤 현재 투네스트 스케줄을 다시 업로드합니다.`;
         els.metaUploadDateList.innerHTML=state.weekDates.map(date=>{
-          const metaDate=normalizeWave(state.wave)==="WAVE1"?addDays(date,1):date;
+          const metaDate=metaUploadDateForScheduleDate(date);
           const count=countMetaRowsForScheduleDate(date);
           return `
             <button class="excelDateOption" type="button" data-date="${esc(date)}" aria-pressed="false">
@@ -4718,6 +4951,8 @@
         els.waveSelect.value="WAVE2";
         els.searchInput.value="";
         state.camp="";
+        state.camps=[];
+        state.multiCampData=[];
         state.wave="WAVE2";
         state.routesRaw=[];
         state.routeParents=[];
@@ -4822,17 +5057,19 @@
         els.btnReset?.addEventListener("click",resetFilters);
         els.btnImportWeek?.addEventListener("click",importWeek);
         els.btnUpdateStatusSave?.addEventListener("click",saveUpdateStatus);
-        els.btnPrevWeek?.addEventListener("click",()=>applyWeekStart(addDays(state.weekStart||state.baseDate,-7),!!state.camp));
-        els.btnNextWeek?.addEventListener("click",()=>applyWeekStart(addDays(state.weekStart||state.baseDate,7),!!state.camp));
+        els.btnPrevWeek?.addEventListener("click",()=>applyWeekStart(addDays(state.weekStart||state.baseDate,-7),state.camps.length>0));
+        els.btnNextWeek?.addEventListener("click",()=>applyWeekStart(addDays(state.weekStart||state.baseDate,7),state.camps.length>0));
         els.weekButton?.addEventListener("click",e=>{e.stopPropagation();hideSuggest();els.weekPopup.classList.contains("open")?closeWeekPicker():openWeekPicker()});
-        els.btnWeekManualApply?.addEventListener("click",()=>{const ws=parseWeekLabelInput(els.weekManualInput.value);if(!ws){alert("주차 형식을 확인해주세요. 예: 2026 - 01W");return;}applyWeekStart(ws,!!state.camp)});
+        els.btnWeekManualApply?.addEventListener("click",()=>{const ws=parseWeekLabelInput(els.weekManualInput.value);if(!ws){alert("주차 형식을 확인해주세요. 예: 2026 - 01W");return;}applyWeekStart(ws,state.camps.length>0)});
         els.weekManualInput?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();els.btnWeekManualApply?.click()}});
         document.addEventListener("click",e=>{if(!e.target.closest(".weekPickerWrap"))closeWeekPicker();if(!e.target.closest(".suggestBox")&&!e.target.closest(".cellEdit"))hideSuggest()});
         document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeWeekPicker();hideSuggest();closeExcelDatePicker();closeMetaUploadDatePicker()}});
         els.boardWrap?.addEventListener("scroll",hideSuggest,{passive:true});
         window.addEventListener("resize",()=>{hideSuggest();updateDateMiniLabels()});
-        els.waveSelect?.addEventListener("change",()=>{state.wave=normalizeWave(els.waveSelect.value);state.dirty.clear();if(state.camp)loadAll();});
-        els.campInput?.addEventListener("change",()=>{state.camp=clean(els.campInput.value);syncWaveFromCamp();state.dirty.clear();hideSuggest();if(state.camp)loadAll();else{renderHeader();loadUpdateStatusOnly()}});
+        els.waveSelect?.addEventListener("change",()=>{state.wave=normalizeWave(els.waveSelect.value);state.dirty.clear()});
+        els.campInput?.addEventListener("input",hideSuggest);
+        els.campInput?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();loadAll()}});
+        // 조회는 캠프 입력 시가 아니라 명시적인 '불러오기'에서만 실행한다.
         els.searchInput?.addEventListener("input",render);
         window.addEventListener("beforeunload",e=>{if(state.dirty.size>0){e.preventDefault();e.returnValue=""}});
       }
@@ -4849,6 +5086,8 @@
         setToolbarHidden(false);
         els.campInput.value=camp;
         state.camp=camp;
+        state.camps=[camp];
+        state.multiCampData=[];
         state.wave=waveForCamp(camp)||requestedWave;
         els.waveSelect.value=state.wave;
 
@@ -4911,14 +5150,16 @@
         if(!ok)return;
         const tenant=await apiFetch("/config");
         CONFIG.camps=tenant.camps||[];
-        els.campInput.innerHTML='<option value="">캠프 선택</option>'+CONFIG.camps.map(item=>`<option value="${esc(item.camp)}">${esc(item.camp)}</option>`).join("");
+        document.getElementById("campOptions").innerHTML=
+          Array.from(new Set(CONFIG.camps.map(item=>clean(item.camp)))).map(c=>
+          '<option value="'+esc(c)+'"></option>').join("");
 
         document.documentElement.style.visibility="visible";
         setState("ok","READY");
         els.apiPill.textContent="API";
         const appMetaUpload=await applyAppMetaUploadPreset();
         if(!appMetaUpload){
-          setStatus("캠프를 선택하면 주/야가 자동 선택되고 바로 조회됩니다.");
+          setStatus("대구1,대구2,대구3처럼 입력 후 불러오기를 누르세요. 복수 조회는 읽기 전용입니다.");
         }
       }
 
