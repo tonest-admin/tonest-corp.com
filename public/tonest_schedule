@@ -1125,7 +1125,7 @@
     .actualDateStatus strong{font-size:15px;font-weight:1000;color:#0f172a;letter-spacing:.01em}
     @media(min-width:1181px){
       .toolbar{
-        grid-template-columns:130px 82px minmax(205px,220px) 160px 145px max-content!important;
+        grid-template-columns:320px 82px minmax(205px,220px) 160px 145px max-content!important;
         gap:7px!important;
         padding:9px 12px!important;
         align-items:end!important;
@@ -1429,10 +1429,40 @@
         return item?.waves?.length===1?item.waves[0]:"";
       }
 
-      function parseCampInput(value){
-        const items=clean(value).split(/[,;，；\n]+/).map(clean).filter(Boolean);
+      function parseCampInput(value,registeredCamps=CONFIG.camps||[]){
+        // Unicode whitespace, punctuation and symbols are separators, not
+        // a fixed delimiter list. Also handle the Korean middle-dot key.
+        const tokenize=v=>clean(v).replace(/[\u318d\u119e]/g," ").normalize("NFKC").split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean);
+        const tokens=tokenize(value);
+        const catalog=new Map();
+        let maxLength=0;
+        for(const entry of registeredCamps){
+          const name=clean(entry?.camp??entry);
+          const key=tokenize(name).join("").toUpperCase();
+          if(!key)continue;
+          if(!catalog.has(key))catalog.set(key,new Set());
+          catalog.get(key).add(name);
+          maxLength=Math.max(maxLength,key.length);
+        }
         const result=[],seen=new Set();
-        for(const item of items){const key=campKey(item);if(!seen.has(key)){seen.add(key);result.push(item)}}
+        for(let i=0;i<tokens.length;){
+          let key="",found="",used=1;
+          for(let end=i;end<tokens.length;end++){
+            key+=tokens[end].toUpperCase();
+            if(key.length>maxLength)break;
+            const matches=catalog.get(key);
+            if(matches?.size===1){found=matches.values().next().value;used=end-i+1}
+            else if(matches?.size>1){
+              const exact=[...matches].filter(name=>campKey(name)===campKey(tokens.slice(i,end+1).join(" ")));
+              if(exact.length===1){found=exact[0];used=end-i+1}
+            }
+          }
+          // Keep unknown tokens for validation instead of silently dropping typos.
+          const item=found||tokens[i];
+          const id=campKey(item);
+          if(!seen.has(id)){seen.add(id);result.push(item)}
+          i+=used;
+        }
         return result;
       }
       function multipleCampMode(){return state.camps.length>1}
