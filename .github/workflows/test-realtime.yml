@@ -21,7 +21,9 @@ jobs:
         with:
           node-version: '22'
       - name: Syntax check deployed backend
-        run: node --check workers/meta-collector/entry.js
+        run: |
+          node --check workers/meta-collector/entry.js
+          node --test tests/realtime-retention.test.mjs
       - name: Deploy META worker with existing secrets
         uses: cloudflare/wrangler-action@v3
         with:
@@ -35,7 +37,7 @@ jobs:
           python - <<'PYVERIFY'
           import json, urllib.request, time
           url='https://meta-direct-poc.tonest-admin.workers.dev/health'
-          expected='2026-12-04-route-directory-v2'
+          expected='2026-12-07-retention-v2'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(url, timeout=20) as response:

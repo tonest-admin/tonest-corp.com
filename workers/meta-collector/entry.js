@@ -651,6 +651,7 @@ async function dueBatches(env,force=false){
 }
 
 function metricsCloseReached(batch){
+  if(batch.wave==='WAVE1')return Date.now()>=tsMs(addDate(batch.schedule_date,1)+'T08:00:00');
   if(batch.metrics_close_at)return Date.now()>=tsMs(batch.metrics_close_at);
   return Date.now()>=tsMs((batch.wave==='WAVE1'?addDate(batch.schedule_date,1):batch.schedule_date)+'T'+(batch.wave==='WAVE1'?'11:59:00':'23:59:00'));
 }
@@ -916,16 +917,18 @@ async function processBatch(env, cookies, batch, directory) {
   // Stateful retention: preserve current until transactional finalization; no minute history writes.
 
   const stateRows = await sbGet(env,
-    `meta_realtime_current?select=meta_worker_key,driver_pk,coupang_id,driver_name,work_completed_at,completion_method&batch_id=eq.${batch.id}`
+    `meta_realtime_current?select=meta_worker_key,driver_pk,coupang_id,driver_name,work_completed_at,completion_method,current_round,round2_delivery_started_at,round3_delivery_started_at,scan_started_at,delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,return_pending,freshbag_pending&batch_id=eq.${batch.id}`
   ) || [];
   const expected = aggregate ? [] : scheduledPeople(schedule);
   const matched = expected.length
     ? expected.map(p => stateRows.find(r => currentMatchesPerson(r,p))).filter(Boolean)
     : stateRows;
 
-  const complete = matched.length > 0
-    && (expected.length === 0 || matched.length === expected.length)
-    && matched.every(r => !!r.work_completed_at);
+  const activeRows=stateRows.filter(r=>r.scan_started_at||r.work_completed_at||['delivery_assigned','delivery_scanned','delivery_completed','delivery_impossible','delivery_pdd_miss','return_pending','freshbag_pending'].some(k=>Number(r[k]||0)>0));
+  const complete = rows.length>0 && activeRows.length>0 && matched.length>0
+    && (expected.length===0 || matched.length===expected.length)
+    && activeRows.every(r=>!!r.work_completed_at&&Number(r.current_round)>=expRounds&&!!r[expRounds===3?'round3_delivery_started_at':'round2_delivery_started_at'])
+    && (expected.length===0||matched.every(r=>!!r.work_completed_at));
   const completedCount = expected.length
     ? expected.filter(p => !!stateRows.find(r => currentMatchesPerson(r,p) && r.work_completed_at)).length
     : stateRows.filter(r => !!r.work_completed_at).length;
@@ -937,7 +940,7 @@ async function processBatch(env, cookies, batch, directory) {
   const stable = campComplete ? Number(batch.stable_complete_poll_count || 0) + 1 : 0;
   const inferred = matched.some(r => r.completion_method === "stale_tail_30m");
   const batchMethod = campComplete ? (inferred ? "stale_tail_30m" : (batch.completion_method || "exact_2poll")) : null;
-  const shouldFinalize = rows.length>0 && campComplete && metricsCloseReached(batch);
+  const shouldFinalize = rows.length>0 && campComplete && stable>=2 && metricsCloseReached(batch);
 
   await sbPatch(env, `meta_realtime_batch?id=eq.${batch.id}`, {
     meta_camp_codes: codes,
@@ -1548,7 +1551,7 @@ function advanceProgress(prev, d, ret, fb, batch, now) {
     completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
 }
 
-const BUILD_VERSION='2026-12-04-route-directory-v2';
+const BUILD_VERSION='2026-12-07-retention-v2';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1844,9 +1847,14 @@ const worker={
         } catch(e){console.error('TONEST SUBROUTE SYNC',e.message);}
         // Independent retention maintenance; failures must not prevent session renewal.
         try {
-          await sbPost(env,'rpc/tn_archive_expired_realtime_batches',{p_limit:5});
-          await sbPost(env,'rpc/tn_compact_realtime_history',{p_limit:3});
-        } catch(e){console.error('TONEST RETENTION',e.message);}
+          await sbPost(env,'rpc/tn_finalize_ready_realtime_batches',{p_limit:1});
+        } catch(e){console.error('TONEST FINALIZE RECOVERY',e.message);}
+        try {
+          await sbPost(env,'rpc/tn_archive_expired_realtime_batches',{p_limit:1});
+        } catch(e){console.error('TONEST ARCHIVE',e.message);}
+        try {
+          await sbPost(env,'rpc/tn_prune_finalized_realtime_history',{p_limit:5000});
+        } catch(e){console.error('TONEST HISTORY PRUNE',e.message);}
         const state=await sessionState(env);
         if(!state?.cookie_bundle&&!state?.cookie_jar)return;
         const result=await maintainMetaSession(env);
