@@ -4,7 +4,7 @@
   if (window.__TONEST_BOARD_MENU_INIT__) return;
   window.__TONEST_BOARD_MENU_INIT__ = true;
 
-  const BUILD = "20261209-zipcode-v2";
+  const BUILD = "20261209-cleansing-v1";
 
   const PAGES = [
     { key:"home", label:"Home", path:"/home", desc:"투네스트 운영 홈" },
@@ -14,6 +14,7 @@
     { key:"coupang_camp", label:"쿠팡 캠프 조회", path:"/coupang_camp", desc:"공용 캠프 · 본캠프 · 수신 SH · 채번 링크 관리" },
     { key:"route_info", label:"라우트 정보", path:"/route_info", desc:"TO:NEST 라우트 · 단가 · 서서브 정보 · 지도 연결 관리" },
     { key:"coupang_route_map", label:"쿠팡 라우트 지도", path:"/coupang_route_map", desc:"공용 라우트 · 폴리곤 · 입차지 조회 및 통합 수정" },
+    { key:"cleansing_history", label:"클렌징 히스토리", path:"/cleansing_history", desc:"마닷 클렌징 이력 · 주차별 조회", restricted:true, superOnly:true },
     { key:"zipcode_search", label:"우편번호 검색기", path:"/zipcode_search", desc:"우편번호 · 도로명 · 경사도 · 배송호수", restricted:true, superOnly:true },
     { key:"payout", label:"정산", path:"/tonest_payout", desc:"기사별 정산 · 수량 확정 · 정산서 · 지급 확정", restricted:true },
     { key:"account_upload", label:"정산 업로드", path:"/tonest_account_upload", desc:"정산서 등록 · 금액 오류 검증 · 수정본 비교", restricted:true },

@@ -626,6 +626,7 @@ export default {
         });
       }
 
+      if(path==="/cleansing-history"||path==="/cleansing-history/meta") return await handleTonestCleansingHistory(request,env,url,path);
       if(path.startsWith("/zipcode/")) return await handleTonestZipcode(request,env,url,path);
       if(path==="/mirror-webhook" && request.method==="POST") {
         return handleMirrorWebhook(request,env);
@@ -1002,4 +1003,20 @@ async function handleTonestZipcode(request,env,url,path){
   return proxyJson(request,env,"/api/v1/buildings?zipcode="+zip+"&offset="+offset+"&limit="+limit,{method:"GET"});
  }
  return json(request,{ok:false,error:"Not Found"},404);
+}
+
+async function handleTonestCleansingHistory(request,env,url,path){
+ const {profile}=await requireAccess(request,env,false);
+ if(profile.role!=="super_admin")throw httpError(403,"최고관리자 전용 기능입니다.");
+ if(request.method!=="GET")return json(request,{ok:false,error:"Method Not Allowed"},405);
+ const key=maroApiKey(env);if(!key)throw httpError(503,"Source API key not configured");
+ const params=new URLSearchParams(),allowed=new Set(["week","camp","wave","route","vendor","biz","reason","q","limit","offset"]);
+ for(const [k,v] of url.searchParams){
+  if(path.endsWith("/meta")||!allowed.has(k)||params.has(k)||v.length>120)throw httpError(400,"Invalid query");
+  params.set(k,v);
+ }
+ const endpoint="https://cleansinghistory.maroowell.com/api/v1/cleansing-history"+(path.endsWith("/meta")?"/meta":"");
+ const r=await fetch(endpoint+(params.size?"?"+params.toString():""),{method:"GET",headers:{"X-API-Key":key},redirect:"manual",signal:AbortSignal.timeout(20000)});
+ if(r.status>=300&&r.status<400)throw httpError(502,"Unexpected source redirect");
+ return new Response(await r.text(),{status:r.status,headers:{...corsHeaders(request),"Content-Type":"application/json","Cache-Control":"no-store"}});
 }

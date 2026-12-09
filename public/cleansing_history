@@ -1,0 +1,2256 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <style>html{visibility:hidden}</style>
+  
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>마루웰</title>
+  <link rel="icon" href="/favicon.ico?v=2">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.11/dist/html-to-image.js"></script>
+  <script src="/board-menu.js?v=20261209-cleansing-v1" defer></script>
+
+  <style>
+
+
+    :root{
+      --bg:#f6f8fc;
+      --panel:#ffffff;
+      --panel2:#ffffff;
+      --head:#ffffff;
+      --th:#dbeafe;
+      --line:#d8e0ee;
+      --line2:#cbd5e1;
+      --txt:#0f172a;
+      --muted:#64748b;
+      --blue:#2563eb;
+      --green:#16a34a;
+      --purple:#7c3aed;
+      --red:#dc2626;
+      --yellow:#d97706;
+      --shadow:0 14px 34px rgba(15,23,42,.08);
+      --font:"Noto Sans KR",system-ui,-apple-system,Segoe UI,Roboto,Arial,sans-serif;
+    }
+
+    *{box-sizing:border-box}
+
+    html,
+    body{
+      margin:0;
+      min-height:100%;
+      background:
+        radial-gradient(circle at 12% 0%,rgba(37,99,235,.08),transparent 32%),
+        radial-gradient(circle at 86% 0%,rgba(14,165,233,.08),transparent 30%),
+        linear-gradient(180deg,#ffffff 0%,#f6f8fc 100%);
+      color:var(--txt);
+      font-family:var(--font);
+
+
+      text-shadow:none;
+      -webkit-text-stroke:0 transparent;
+    }
+
+    body{
+      overflow:hidden;
+      display:grid;
+      grid-template-rows:auto auto 1fr;
+      height:100vh;
+    }
+
+    button,
+    input,
+    select{
+      font-family:var(--font);
+      font-weight:300;
+    }
+
+    .top{
+      display:flex;
+      gap:10px;
+      align-items:center;
+      margin:8px 12px 0;
+      padding:11px 14px;
+      background:rgba(255,255,255,.96);
+      border:1px solid var(--line);
+      border-radius:20px;
+      min-width:0;
+      overflow:auto hidden;
+      box-shadow:var(--shadow);
+      backdrop-filter:blur(12px);
+    }
+
+    .logo{
+      width:32px;
+      height:32px;
+      min-width:32px;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      background:transparent;
+      border:0;
+      border-radius:0;
+      box-shadow:none;
+      text-decoration:none;
+      flex:0 0 auto;
+      padding:0;
+    }
+
+    .logo img{
+      width:30px;
+      height:30px;
+      display:block;
+      object-fit:contain;
+      filter:drop-shadow(0 2px 4px rgba(15,23,42,.10));
+    }
+
+    .title{
+      min-width:0;
+      flex:0 0 auto;
+    }
+
+    .title h1{
+      margin:0;
+      font-size:20px;
+      line-height:1.1;
+      letter-spacing:-.04em;
+      font-weight:420;
+      white-space:nowrap;
+    }
+
+    .title p{
+      margin:4px 0 0;
+      color:var(--muted);
+      font-size:10px;
+      font-weight:300;
+      white-space:nowrap;
+      overflow:hidden;
+      text-overflow:ellipsis;
+    }
+
+    .spacer{flex:1 0 18px}
+
+    .pill{
+      border:1px solid #bbf7d0;
+      border-radius:999px;
+      padding:7px 12px;
+      background:#f0fdf4;
+      font-size:10px;
+      font-weight:300;
+      color:#15803d;
+      white-space:nowrap;
+      flex:0 0 auto;
+    }
+
+    .filterToggle{
+      display:none;
+      height:32px;
+      min-width:76px;
+      padding:0 12px;
+      border-radius:999px;
+      border:1px solid #cbd5e1;
+      background:#ffffff;
+      color:#0f172a;
+      font-size:10px;
+      font-weight:420;
+      cursor:pointer;
+      white-space:nowrap;
+      flex:0 0 auto;
+      box-shadow:0 1px 0 rgba(255,255,255,.85),0 4px 12px rgba(15,23,42,.05);
+    }
+
+    .filterToggle:hover{
+      background:#f8fbff;
+      border-color:#93c5fd;
+    }
+
+    .bar.isCollapsed{
+      display:none;
+    }
+
+    .copyToast{
+      position:fixed;
+      left:50%;
+      bottom:28px;
+      z-index:12000;
+      transform:translate(-50%, 18px);
+      min-width:170px;
+      max-width:calc(100vw - 32px);
+      padding:12px 18px;
+      border-radius:999px;
+      background:rgba(15,23,42,.92);
+      color:#ffffff;
+      font-size:13px;
+      font-weight:700;
+      text-align:center;
+      box-shadow:0 18px 40px rgba(15,23,42,.24);
+      opacity:0;
+      pointer-events:none;
+      transition:opacity .18s ease, transform .18s ease;
+    }
+
+    .copyToast.show{
+      opacity:1;
+      transform:translate(-50%, 0);
+    }
+
+    .bar{
+      display:grid;
+      grid-template-columns:120px 140px 105px 140px 165px 150px 105px 100px minmax(160px,1fr) 78px 84px 112px;
+      gap:8px;
+      margin:8px 12px 0;
+      padding:12px;
+      background:rgba(255,255,255,.96);
+      border:1px solid var(--line);
+      border-radius:18px;
+      align-items:end;
+      overflow:auto hidden;
+      box-shadow:0 8px 22px rgba(15,23,42,.05);
+    }
+
+    label{
+      display:block;
+      color:#64748b;
+      font-size:10px;
+      font-weight:300;
+      margin:0 0 5px 2px;
+    }
+
+    input,
+    select{
+      width:100%;
+      height:34px;
+      border-radius:10px;
+      border:1px solid var(--line2);
+      background:#f8fafc;
+      color:var(--txt);
+      padding:0 9px;
+      font-size:10px;
+      font-weight:300;
+      outline:none;
+      box-shadow:inset 0 1px 0 rgba(255,255,255,.8);
+    }
+
+    input::placeholder{color:#94a3b8}
+
+    input:focus,
+    select:focus{
+      border-color:#60a5fa;
+      background:#fff;
+      box-shadow:0 0 0 3px rgba(37,99,235,.12);
+    }
+
+    select option{
+      background:#fff;
+      color:#0f172a;
+      font-weight:300;
+    }
+
+    .btn{
+      height:34px;
+      border-radius:999px;
+      border:1px solid var(--line2);
+      background:#ffffff;
+      color:var(--txt);
+      font-weight:350;
+      font-size:10px;
+      padding:0 12px;
+      cursor:pointer;
+      align-self:end;
+      white-space:nowrap;
+      box-shadow:0 1px 0 rgba(255,255,255,.85),0 4px 12px rgba(15,23,42,.05);
+    }
+
+    .btn:hover{
+      background:#f8fbff;
+      border-color:#93c5fd;
+    }
+
+    .btn.primary{
+      background:linear-gradient(180deg,#3b82f6,#2563eb);
+      border-color:#2563eb;
+      color:#fff;
+      box-shadow:0 8px 18px rgba(37,99,235,.18);
+    }
+
+    .btn.ok{
+      background:linear-gradient(180deg,#22c55e,#16a34a);
+      border-color:#16a34a;
+      color:#fff;
+      box-shadow:0 8px 18px rgba(22,163,74,.16);
+    }
+
+    .btn.purple{
+      background:linear-gradient(180deg,#8b5cf6,#7c3aed);
+      border-color:#7c3aed;
+      color:#fff;
+      box-shadow:0 8px 18px rgba(124,58,237,.16);
+    }
+
+    .main{
+      padding:10px 12px 14px;
+      overflow:auto;
+    }
+
+    .board{
+      min-width:1180px;
+      border:1px solid var(--line);
+      border-radius:18px;
+      overflow:hidden;
+      background:var(--panel2);
+      box-shadow:var(--shadow);
+    }
+
+    .head{
+      display:flex;
+      justify-content:space-between;
+      gap:10px;
+      align-items:flex-end;
+      padding:14px 16px;
+      background:var(--head);
+      border-bottom:1px solid var(--line);
+    }
+
+    .head h2{
+      margin:0;
+      font-size:20px;
+      letter-spacing:-.04em;
+      font-weight:420;
+    }
+
+    .head p{
+      margin:5px 0 0;
+      color:#64748b;
+      font-size:10px;
+      font-weight:300;
+    }
+
+    .actions{
+      display:flex;
+      gap:8px;
+      align-items:center;
+      flex:0 0 auto;
+    }
+
+    table{
+      width:100%;
+      border-collapse:separate;
+      border-spacing:0;
+      table-layout:fixed;
+      background:#fff;
+    }
+
+    th,
+    td{
+      border-right:1px solid var(--line);
+      border-bottom:1px solid var(--line);
+      padding:7px 6px;
+      text-align:center;
+      font-size:10px;
+      line-height:1.35;
+      vertical-align:middle;
+      color:#0f172a;
+      font-weight:300;
+    }
+
+    th:last-child,
+    td:last-child{
+      border-right:none;
+    }
+
+    th{
+      background:var(--th);
+      font-weight:380;
+      white-space:nowrap;
+      padding-top:8px;
+      padding-bottom:8px;
+    }
+
+    td{
+      word-break:normal;
+      overflow-wrap:anywhere;
+      background:#fff;
+    }
+
+    tbody tr:nth-child(even) td{
+      background:#f8fafc;
+    }
+
+    tbody tr:hover td{
+      background:#eff6ff;
+    }
+
+    .left{text-align:left}
+    .center{text-align:center}
+    .num{
+      text-align:right;
+      font-variant-numeric:tabular-nums;
+    }
+
+    .green{color:#047857}
+    .yellow{color:#a16207}
+    .red{color:#b91c1c}
+
+    .routeCell{
+      text-align:left;
+      white-space:normal;
+      word-break:keep-all;
+      overflow-wrap:anywhere;
+    }
+
+    .priceCell{
+      text-align:center;
+      font-variant-numeric:tabular-nums;
+    }
+
+    .zipCell,
+    .vendorCell{
+      text-align:left;
+      white-space:normal;
+      word-break:keep-all;
+      overflow-wrap:anywhere;
+    }
+
+    .gradeBadge,
+    .zipLink{
+      display:inline-flex;
+      align-items:center;
+      justify-content:center;
+      border-radius:999px;
+      font-weight:350;
+      line-height:1;
+      white-space:nowrap;
+    }
+
+    .gradeBadge{
+      min-width:38px;
+      min-height:21px;
+      padding:4px 7px;
+      border:1px solid currentColor;
+      background:#fff;
+    }
+
+    .grade1{color:#15803d;background:#f0fdf4}
+    .grade2{color:#4d7c0f;background:#f7fee7}
+    .grade3{color:#b45309;background:#fffbeb}
+    .grade4{color:#be123c;background:#fff1f2}
+    .gradeNone{color:#64748b;background:#f8fafc}
+
+    .zipLink{
+      color:inherit;
+      text-decoration:none;
+      text-underline-offset:0;
+      margin:0 2px 2px;
+    }
+
+    .zipLink:hover{color:inherit}
+
+    .subNum{
+      display:block;
+      margin-top:4px;
+      color:#64748b;
+      font-size:9px;
+      line-height:1.2;
+      font-weight:300;
+    }
+
+    tbody tr.rowClean td,
+    tbody tr.rowClean .green,
+    tbody tr.rowClean .yellow,
+    tbody tr.rowClean .red,
+    tbody tr.rowClean .zipLink,
+    tbody tr.rowClean .gradeBadge{
+      color:#b91c1c;
+      font-weight:360;
+    }
+
+    tbody tr.rowWarn td,
+    tbody tr.rowWarn .green,
+    tbody tr.rowWarn .yellow,
+    tbody tr.rowWarn .red,
+    tbody tr.rowWarn .zipLink,
+    tbody tr.rowWarn .gradeBadge{
+      color:#92400e;
+      font-weight:360;
+    }
+
+    tbody tr.rowClean td{
+      background:#fff5f5!important;
+    }
+
+    tbody tr.rowWarn td{
+      background:#fffbeb!important;
+    }
+
+    tbody tr.waveDivider td{
+      border-top:4px double #64748b;
+    }
+
+    .cellInput{
+      height:28px;
+      min-width:0;
+      border-radius:8px;
+      padding:0 7px;
+      font-size:10px;
+      font-weight:300;
+    }
+
+    .empty,
+    .denied{
+      margin:38px auto;
+      max-width:720px;
+      padding:24px;
+      border:1px dashed var(--line2);
+      border-radius:18px;
+      text-align:center;
+      color:#64748b;
+      font-weight:300;
+      background:#f8fafc;
+    }
+
+    .denied{
+      border-color:#fecaca;
+      background:#fff5f5;
+      text-align:left;
+      color:#991b1b;
+    }
+
+    .denied h2{
+      margin:0 0 12px;
+      color:#991b1b;
+      font-weight:420;
+      font-size:20px;
+    }
+
+    .denied p{
+      margin:0;
+      line-height:1.65;
+      font-weight:300;
+    }
+
+
+    #add{
+      min-width:104px;
+      padding-left:14px;
+      padding-right:14px;
+    }
+
+    .vendorModal{
+      position:fixed;
+      inset:0;
+      z-index:1200;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:18px;
+      background:rgba(15,23,42,.42);
+      backdrop-filter:blur(10px);
+    }
+
+    .vendorModal.hide{
+      display:none!important;
+    }
+
+    .vendorPanel{
+      width:min(460px,100%);
+      border:1px solid var(--line);
+      border-radius:22px;
+      background:#ffffff;
+      box-shadow:0 24px 80px rgba(15,23,42,.24);
+      overflow:hidden;
+    }
+
+    .vendorPanelHead{
+      display:flex;
+      justify-content:space-between;
+      align-items:flex-start;
+      gap:12px;
+      padding:18px 20px 14px;
+      border-bottom:1px solid #edf2f7;
+      background:linear-gradient(180deg,#ffffff,#f8fafc);
+    }
+
+    .vendorPanelHead h3{
+      margin:0;
+      color:#0f172a;
+      font-size:18px;
+      line-height:1.15;
+      font-weight:520;
+      letter-spacing:-.04em;
+    }
+
+    .vendorPanelHead p{
+      margin:6px 0 0;
+      color:#64748b;
+      font-size:11px;
+      line-height:1.45;
+      font-weight:300;
+    }
+
+    .vendorCloseBtn{
+      width:34px;
+      height:34px;
+      border:1px solid var(--line2);
+      border-radius:999px;
+      background:#fff;
+      color:#0f172a;
+      cursor:pointer;
+      font-size:18px;
+      line-height:1;
+      font-weight:400;
+    }
+
+    .vendorCloseBtn:hover{
+      background:#f8fafc;
+      border-color:#93c5fd;
+    }
+
+    .vendorPanelBody{
+      padding:18px 20px 20px;
+      display:grid;
+      gap:14px;
+    }
+
+    .vendorField{
+      display:grid;
+      gap:7px;
+    }
+
+    .vendorField label{
+      margin:0;
+      color:#64748b;
+      font-size:11px;
+      font-weight:350;
+    }
+
+    .vendorField input{
+      width:100%;
+      height:42px;
+      border:1px solid var(--line2);
+      border-radius:13px;
+      background:#f8fafc;
+      color:#0f172a;
+      padding:0 12px;
+      font-size:12px;
+      font-weight:320;
+      outline:none;
+      font-family:var(--font);
+    }
+
+    .vendorField input:focus{
+      background:#fff;
+      border-color:#60a5fa;
+      box-shadow:0 0 0 3px rgba(37,99,235,.12);
+    }
+
+    .vendorPanelMsg{
+      min-height:20px;
+      color:#64748b;
+      font-size:11px;
+      line-height:1.5;
+      font-weight:300;
+      white-space:pre-wrap;
+    }
+
+    .vendorPanelMsg.ok{color:#15803d}
+    .vendorPanelMsg.err{color:#b91c1c}
+
+    .vendorPanelActions{
+      display:flex;
+      justify-content:flex-end;
+      gap:8px;
+      padding-top:2px;
+    }
+
+    .hide{display:none!important}
+
+    .captureCloneWrap{
+      position:absolute;
+      left:-100000px;
+      top:0;
+      z-index:-1;
+      pointer-events:none;
+      background:#fff;
+      padding:0;
+      width:max-content;
+      min-width:max-content;
+      height:auto;
+      min-height:max-content;
+      overflow:visible;
+    }
+
+    .captureTable{
+      width:auto!important;
+      min-width:0!important;
+      table-layout:fixed!important;
+      border-collapse:separate!important;
+      border-spacing:0!important;
+      background:#fff!important;
+      color:#111827!important;
+      font-family:var(--font)!important;
+    }
+
+    .captureTable .manageCol{display:none!important}
+
+    .captureTable th,
+    .captureTable td{
+      vertical-align:middle!important;
+      background:#fff!important;
+      color:#111827!important;
+      border-right:1px solid #cfd8e3!important;
+      border-bottom:1px solid #cfd8e3!important;
+      padding:7px 6px!important;
+      text-align:center!important;
+      font-size:10px!important;
+      line-height:1.35!important;
+      font-weight:300!important;
+      word-break:keep-all!important;
+      overflow-wrap:anywhere!important;
+      font-family:var(--font)!important;
+    }
+
+    .captureTable th{
+      background:#dbeafe!important;
+      color:#0f172a!important;
+      font-weight:380!important;
+      white-space:nowrap!important;
+    }
+
+    .captureTable tbody tr:nth-child(even) td{
+      background:#f8fafc!important;
+    }
+
+    .captureTable .left,
+    .captureTable .zipCell,
+    .captureTable .vendorCell,
+    .captureTable .routeCell{
+      text-align:left!important;
+    }
+
+    .captureTable .priceCell{
+      text-align:center!important;
+      font-variant-numeric:tabular-nums!important;
+    }
+
+    .captureTable .num{
+      text-align:right!important;
+      font-variant-numeric:tabular-nums!important;
+    }
+
+    .captureTable .green{color:#047857!important;font-weight:350!important}
+    .captureTable .yellow{color:#a16207!important;font-weight:350!important}
+    .captureTable .red{color:#b91c1c!important;font-weight:350!important}
+
+    .captureTable .subNum{
+      color:#64748b!important;
+      font-size:9px!important;
+      font-weight:300!important;
+    }
+
+    .captureTable .zipLink{
+      color:#111827!important;
+      text-decoration:none!important;
+      text-underline-offset:0!important;
+      margin:0 2px 2px!important;
+    }
+
+    .captureTable .gradeBadge{
+      background:#fff!important;
+      border:1px solid currentColor!important;
+      font-weight:350!important;
+    }
+
+    .captureTable .grade1{color:#15803d!important}
+    .captureTable .grade2{color:#4d7c0f!important}
+    .captureTable .grade3{color:#b45309!important}
+    .captureTable .grade4{color:#be123c!important}
+    .captureTable .gradeNone{color:#64748b!important}
+
+    .captureTable tbody tr.rowClean td,
+    .captureTable tbody tr.rowClean .green,
+    .captureTable tbody tr.rowClean .yellow,
+    .captureTable tbody tr.rowClean .red,
+    .captureTable tbody tr.rowClean .zipLink,
+    .captureTable tbody tr.rowClean .gradeBadge{
+      color:#b91c1c!important;
+      font-weight:360!important;
+    }
+
+    .captureTable tbody tr.rowWarn td,
+    .captureTable tbody tr.rowWarn .green,
+    .captureTable tbody tr.rowWarn .yellow,
+    .captureTable tbody tr.rowWarn .red,
+    .captureTable tbody tr.rowWarn .zipLink,
+    .captureTable tbody tr.rowWarn .gradeBadge{
+      color:#92400e!important;
+      font-weight:360!important;
+    }
+
+    .captureTable tbody tr.waveDivider td{
+      border-top:3px solid #64748b!important;
+    }
+
+    @media(max-width:1100px){
+      body{
+        grid-template-rows:auto auto 1fr;
+        width:100vw;
+        max-width:100vw;
+        overflow:hidden;
+      }
+
+      .top{
+        margin:0;
+        border-radius:0;
+        border-left:0;
+        border-right:0;
+        border-top:0;
+        overflow:hidden;
+        gap:8px;
+        padding:9px 10px;
+      }
+
+      .top #user{
+        display:none;
+      }
+
+      .title{
+        flex:1 1 auto;
+        min-width:0;
+      }
+
+      .title h1{
+        font-size:17px;
+        overflow:hidden;
+        text-overflow:ellipsis;
+      }
+
+      .title p{
+        display:none;
+      }
+
+      .spacer{
+        display:none;
+      }
+
+      .filterToggle{
+        display:inline-flex;
+        align-items:center;
+        justify-content:center;
+      }
+
+      .bar{
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:7px;
+        margin:0;
+        padding:10px;
+        border-left:0;
+        border-right:0;
+        border-radius:0 0 18px 18px;
+        overflow:hidden;
+      }
+
+      .bar.isCollapsed{
+        display:none;
+      }
+
+      .mobileHideBiz{
+        display:none;
+      }
+
+      .main{
+        padding:8px 12px 12px 8px;
+        overflow:auto;
+        -webkit-overflow-scrolling:touch;
+        overscroll-behavior:contain;
+      }
+
+      .board{
+        /* 모바일 테이블 실제 폭에 맞춤.
+           상단 head 배경과 아래 table 폭이 어긋나지 않게 같은 폭으로 고정한다. */
+        width:1440px;
+        min-width:1440px;
+        max-width:none;
+        overflow:hidden;
+      }
+
+      .head{
+        width:1440px;
+        min-width:1440px;
+        max-width:none;
+        position:relative;
+        left:auto;
+        z-index:1;
+        border-radius:18px 18px 0 0;
+      }
+
+      #table{
+        width:1440px;
+        min-width:1440px;
+        overflow:visible;
+      }
+
+      table{
+        width:1440px;
+        min-width:1440px;
+      }
+
+      .mobileHideCol{
+        display:none!important;
+      }
+
+      th,
+      td{
+        padding-left:5px;
+        padding-right:5px;
+      }
+
+      .actions{
+        flex-wrap:nowrap;
+      }
+
+      .btn{
+        width:100%;
+      }
+
+      .head .btn{
+        width:auto;
+      }
+    }
+
+    @media(max-width:520px){
+      .bar{
+        grid-template-columns:1fr 1fr;
+      }
+
+      .head{
+        align-items:flex-start;
+      }
+
+      .head h2{
+        font-size:17px;
+      }
+
+      .head p{
+        max-width:360px;
+      }
+
+      .actions{
+        flex-direction:row;
+        align-items:center;
+      }
+
+      .head .btn{
+        width:auto;
+        min-width:96px;
+      }
+    }
+  </style>
+  
+
+
+  <style id="mw-cleansing-crisp-type-20261026">
+    :root{--font:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",system-ui,sans-serif}
+    html,body{color:#0f172a;font-size:14px;font-weight:600;text-shadow:none;letter-spacing:0}
+    .top,.bar,.board,.head{backdrop-filter:none!important}
+    .title h1,.head h2{font-size:22px;font-weight:800;letter-spacing:0}
+    .title p,.head p,#summary{font-size:13px;font-weight:600}
+    .bar label,.bar .label,.bar span,.bar input,.bar select,.bar button,.btn,
+    .top button,.top #user{font-size:13px;font-weight:700;letter-spacing:0}
+    .bar input,.bar select{min-height:37px;color:#0f172a}
+    table th,table td{font-size:12px!important;line-height:1.5!important;font-weight:700!important;color:#101c2e}
+    table th{font-size:14px!important;font-weight:800!important;line-height:1.5!important;
+      padding-top:12px!important;padding-bottom:12px!important;color:#0b1d35;background:#dbeafe}
+    table td{padding-top:10px!important;padding-bottom:10px!important}
+    table .subNum,.subNum{font-size:11px!important;font-weight:650!important;color:#475569}
+    table .gradeBadge,table .zipLink,table .priceCell,
+    table .green,table .yellow,table .red{font-weight:750!important}
+    table tbody tr.rowClean td,table tbody tr.rowWarn td,
+    table tbody tr.rowClean .green,table tbody tr.rowWarn .green,
+    table tbody tr.rowClean .yellow,table tbody tr.rowWarn .yellow,
+    table tbody tr.rowClean .red,table tbody tr.rowWarn .red{font-weight:700!important}
+    table .left,table .num,table .routeCell,table .vendorCell{letter-spacing:0}
+    @media(max-width:768px){
+      table th{font-size:14px!important}
+      table td{font-size:12px!important}
+      .head h2{font-size:21px}
+    }
+    .captureTable th,.captureTable td{font-size:12px!important;font-weight:700!important}
+    .captureTable th{font-size:14px!important}
+  </style>
+</head>
+
+<body>
+  <div class="top">
+    <a href="#" id="tnBoardMenuToggle" class="logo">
+      <img src="/favicon.ico" alt="TO:NEST">
+    </a>
+
+    <div class="title">
+      <h1>클렌징 히스토리</h1>
+      <p>마닷 클렌징 히스토리 · 읽기 전용</p>
+    </div>
+
+    <div class="spacer"></div>
+    <button id="filterToggle" class="filterToggle" type="button" aria-controls="bar" aria-expanded="true">검색 접기</button>
+    <span id="user" class="pill">세션 확인</span>
+  </div>
+
+  <div id="bar" class="bar">
+    <div>
+      <label>Week</label>
+      <input id="week" placeholder="자동: 마지막 주차">
+    </div>
+
+    <div>
+      <label>Camp</label>
+      <input id="camp">
+    </div>
+
+    <div>
+      <label>Wave</label>
+      <select id="wave">
+        <option value="">전체</option>
+        <option value="2W">주간</option>
+        <option value="1W">야간</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Route</label>
+      <input id="route">
+    </div>
+
+    <div>
+      <label>Vendor</label>
+      <input id="vendor">
+    </div>
+
+    <div class="mobileHideBiz">
+      <label>사업자번호</label>
+      <input id="biz">
+    </div>
+
+    <div>
+      <label>Reason</label>
+      <select id="reason">
+        <option value="">전체</option>
+        <option>수행률</option>
+        <option>반품</option>
+      </select>
+    </div>
+
+    <div>
+      <label>Limit</label>
+      <select id="limit">
+        <option>100</option>
+        <option selected>300</option>
+        <option>500</option>
+        <option>1000</option>
+      </select>
+    </div>
+
+    <div>
+      <label>통합 검색</label>
+      <input id="q">
+    </div>
+
+    <button class="btn primary" id="search">조회</button>
+    <button class="btn" id="reset">초기화</button>
+    
+  </div>
+
+  <main class="main" id="main">
+    <div class="board" id="board">
+      <div class="head">
+        <div>
+          <h2>클렌징 히스토리</h2>
+          <p id="summary">조회 전</p>
+        </div>
+
+        <div class="actions">
+          <button class="btn" id="refresh">새로고침</button>
+          <button class="btn purple" id="copyImage">이미지 복사</button>
+        </div>
+      </div>
+
+      <div id="table"></div>
+    </div>
+  </main>
+
+  <div id="copyToast" class="copyToast" role="status" aria-live="polite">복사 완료!</div>
+
+
+<script>
+(() => {
+  "use strict";
+
+  const $ = id => document.getElementById(id);
+  const API="https://coupang-camps.tonest-admin.workers.dev";
+  let supabaseClient=null,me={},rows=[];
+  let vendorByBiz=new Map(),vendorByName=new Map();
+  const esc = v => String(v ?? "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+
+  const val = id => $(id).value.trim();
+
+  const fmtNum = v => {
+    if (v === null || v === undefined || v === "") return "";
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toLocaleString("ko-KR") : String(v);
+  };
+
+  const fmtPct = v => {
+    if (v === null || v === undefined || v === "") return "";
+    const n = Number(v);
+    return Number.isFinite(n) ? n.toFixed(2).replace(/\.00$/, "") + "%" : String(v);
+  };
+
+  const fmtWon = v => {
+    if (v === null || v === undefined || v === "") return "";
+    const n = Number(v);
+    return Number.isFinite(n)
+      ? "₩" + n.toLocaleString("ko-KR", { maximumFractionDigits: 1 })
+      : String(v);
+  };
+
+  const dailyAverage = value => {
+    const n = Number(value);
+    return Number.isFinite(n) ? n / 7 : null;
+  };
+
+  const fmtDailyAvg = value => {
+    const n = dailyAverage(value);
+    if (n === null) return "";
+    return n.toLocaleString("ko-KR", { maximumFractionDigits: 1 });
+  };
+
+  const demandCell = value => {
+    const avg = fmtDailyAvg(value);
+    return `${fmtNum(value)}${avg ? `<span class="subNum">일평균 ${esc(avg)}</span>` : ""}`;
+  };
+
+  const isSuper = () => false;
+  function stringifyDetail(detail) {
+    if (!detail) return "";
+    if (typeof detail === "string") return detail;
+
+    try {
+      return JSON.stringify(detail);
+    } catch {
+      return String(detail);
+    }
+  }
+
+  function parseWeek(week) {
+    const raw = String(week || "").trim().toUpperCase();
+    const yearMatch = raw.match(/^\s*(20\d{2})/);
+    const weekMatch = raw.match(/(\d{1,2})\s*W\b/);
+    const year = yearMatch ? Number(yearMatch[1]) : 0;
+    const weekNo = weekMatch ? Number(weekMatch[1]) : 0;
+
+    return { year, weekNo };
+  }
+
+  function compareWeekDesc(a, b) {
+    const aw = parseWeek(a?.week ?? a);
+    const bw = parseWeek(b?.week ?? b);
+    const diff = (bw.year - aw.year) || (bw.weekNo - aw.weekNo);
+
+    if (diff) return diff;
+
+    return String(b?.week ?? b ?? "").localeCompare(String(a?.week ?? a ?? ""), "ko", {
+      numeric: true,
+      sensitivity: "base"
+    });
+  }
+
+  function compareWeekAsc(a, b) {
+    const aw = parseWeek(a?.week ?? a);
+    const bw = parseWeek(b?.week ?? b);
+    const diff = (aw.year - bw.year) || (aw.weekNo - bw.weekNo);
+
+    if (diff) return diff;
+
+    return String(a?.week ?? a ?? "").localeCompare(String(b?.week ?? b ?? ""), "ko", {
+      numeric: true,
+      sensitivity: "base"
+    });
+  }
+
+  function waveSortValue(wave) {
+    const raw = String(wave || "").trim().toUpperCase();
+
+    if (raw === "2W" || raw === "W2" || raw === "WAVE2" || raw === "주간") return 0;
+    if (raw === "1W" || raw === "W1" || raw === "WAVE1" || raw === "야간") return 1;
+
+    return 2;
+  }
+
+  function compareRows(a, b) {
+    return compareWeekAsc(a, b) ||
+      (waveSortValue(a.wave) - waveSortValue(b.wave)) ||
+      String(a.camp || "").localeCompare(String(b.camp || ""), "ko", { numeric:true, sensitivity:"base" }) ||
+      String(a.route || "").localeCompare(String(b.route || ""), "ko", { numeric:true, sensitivity:"base" });
+  }
+
+  function noSpace(v) {
+    return String(v ?? "").replace(/\s+/g, "");
+  }
+
+  function normVendorName(v) {
+    return noSpace(v).toLowerCase();
+  }
+
+  function normBiz(v) {
+    return String(v ?? "").replace(/[^0-9]/g, "");
+  }
+
+  function vendorDisplayName(row) {
+    const explicit =
+      row?.vendor_nickname ??
+      row?.vendorNickname ??
+      row?.nickname ??
+      row?.vendor_display_name ??
+      row?.vendorDisplayName;
+
+    if (String(explicit ?? "").trim()) {
+      return String(explicit).trim();
+    }
+
+    const biz = normBiz(row?.business_number);
+    const name = normVendorName(row?.vendor_name);
+
+    const byBiz = biz ? vendorByBiz.get(biz) : null;
+    const byName = name ? vendorByName.get(name) : null;
+    const vendor = byBiz || byName || null;
+    const nickname = String(vendor?.nickname || "").trim();
+
+    return nickname || String(row?.vendor_name || "").trim();
+  }
+
+  async function applyVendorNicknames(targetRows){
+    // Use only nickname fields actually returned by the upstream API.
+    return targetRows;
+  }
+  function weekKey(v) {
+    const parts = parseWeek(v);
+    return parts.year && parts.weekNo ? `${parts.year}-${parts.weekNo}W` : noSpace(v);
+  }
+
+  function previousWeekKey(year, weekNo, back) {
+    if (!year || !weekNo) return "";
+
+    if (weekNo > back) {
+      return `${year}-${weekNo - back}W`;
+    }
+
+    return `${year - 1}-${52 - (back - weekNo)}W`;
+  }
+
+  function routeKey(value) {
+    const raw = noSpace(value);
+
+    if (!raw) return "";
+
+    return Array.from(new Set(raw.split(",").map(v => v.trim()).filter(Boolean)))
+      .sort((a, b) => a.localeCompare(b, "ko", { numeric:true, sensitivity:"base" }))
+      .join(",");
+  }
+
+  function statusKeys(row, weekOverride = "") {
+    const week = weekOverride || weekKey(row.week);
+    const camp = noSpace(row.camp);
+    const wave = noSpace(row.wave);
+    const route = routeKey(row.route);
+    const reason = noSpace(row.reason);
+
+    return {
+      full: `${week}||${camp}||${wave}||${route}||${reason}`,
+      route: `${week}||${camp}||${wave}||${route}`
+    };
+  }
+
+  function buildStatusIndex(sourceRows) {
+    const full = new Map();
+    const route = new Map();
+
+    for (const row of sourceRows || []) {
+      const baseOk = weekKey(row.week) && noSpace(row.camp) && noSpace(row.wave) && routeKey(row.route);
+
+      if (!baseOk) continue;
+
+      const keys = statusKeys(row);
+
+      if (noSpace(row.reason)) {
+        full.set(keys.full, (full.get(keys.full) || 0) + 1);
+      }
+
+      route.set(keys.route, (route.get(keys.route) || 0) + 1);
+    }
+
+    return { full, route };
+  }
+
+  function cleansingStatus(row, index) {
+    const parts = parseWeek(row.week);
+    const prevOne = previousWeekKey(parts.year, parts.weekNo, 1);
+    const prevTwo = previousWeekKey(parts.year, parts.weekNo, 2);
+
+    if (!prevOne || !prevTwo) return "pass";
+
+    const prevOneKeys = statusKeys(row, prevOne);
+    const prevTwoKeys = statusKeys(row, prevTwo);
+    const cleanCnt = index.full.get(prevTwoKeys.full) || 0;
+
+    if (cleanCnt > 0) return "클렌징";
+
+    const warnCnt =
+      (index.full.get(prevOneKeys.full) || 0) +
+      (index.full.get(prevTwoKeys.full) || 0) +
+      (index.route.get(prevOneKeys.route) || 0) +
+      (index.route.get(prevTwoKeys.route) || 0);
+
+    return warnCnt > 0 ? "경고" : "pass";
+  }
+
+  function decorateRows(targetRows, sourceRows) {
+    const index = buildStatusIndex(sourceRows);
+
+    return (targetRows || []).map(row => ({
+      ...row,
+      cleansing_status: cleansingStatus(row, index)
+    }));
+  }
+
+  function reasonClass(value) {
+    return noSpace(value) === "반품" ? "red" : "";
+  }
+
+  function gradeKind(value) {
+    const text = noSpace(value);
+
+    if (text.includes("1등급")) return "grade1";
+    if (text.includes("2등급")) return "grade2";
+    if (text.includes("3등급")) return "grade3";
+    if (text.includes("4등급")) return "grade4";
+    if (text.includes("미수행")) return "gradeNone";
+
+    return "";
+  }
+
+  function gradeBadge(value) {
+    const text = String(value || "").trim();
+
+    if (!text) return "";
+
+    return `<span class="gradeBadge ${gradeKind(text)}">${esc(text)}</span>`;
+  }
+
+  function zipTokens(value) {
+    return String(value || "")
+      .split(/[,\s]+/)
+      .map(v => v.trim())
+      .filter(v => /^\d{5}$/.test(v));
+  }
+
+  function zipUrl(value, camp) {
+    const zips = Array.isArray(value) ? value : zipTokens(value);
+    return `/zipcode_search?zips=${encodeURIComponent(zips.join(","))}${camp ? "&camp=" + encodeURIComponent(String(camp).trim()) : ""}`;
+  }
+
+  function zipLinks(value, camp) {
+    const zips = zipTokens(value);
+
+    if (!zips.length) return "";
+
+    const href = esc(zipUrl(zips, camp));
+
+    return zips
+      .map(zip => `<a class="zipLink" href="${href}" target="_blank" rel="opener">${esc(zip)}</a>`)
+      .join("");
+  }
+
+  function sameWeek(a, b) {
+    const aw = parseWeek(a?.week);
+    const bw = parseWeek(b?.week);
+
+    return aw.year === bw.year && aw.weekNo === bw.weekNo && aw.year && aw.weekNo;
+  }
+
+  function hasWaveDivider(row, index) {
+    if (!index) return false;
+
+    const prev = rows[index - 1];
+
+    return sameWeek(row, prev) && waveSortValue(prev?.wave) !== waveSortValue(row?.wave);
+  }
+
+  function rowClass(row, index) {
+    const classes = [];
+
+    if (row?.cleansing_status === "클렌징") classes.push("rowClean");
+    else if (row?.cleansing_status === "경고") classes.push("rowWarn");
+
+    if (hasWaveDivider(row, index)) classes.push("waveDivider");
+
+    return classes.join(" ");
+  }
+
+  function rowId(row) {
+    return String(row?.id ?? "");
+  }
+
+  function isEditing(){return false;}
+  function inputCell(){return "";}
+  function waveCell(){return "";}
+  function displayWave(row) {
+    return row.wave === "2W" ? "주간" : row.wave === "1W" ? "야간" : esc(row.wave || "");
+  }
+
+
+  function showErrorBox(title, message) {
+    document.documentElement.style.visibility = "visible";
+    $("bar").classList.add("hide");
+    $("board").classList.add("hide");
+    $("main").innerHTML = `
+      <div class="denied">
+        <h2>${esc(title)}</h2>
+        <p>${esc(message)}</p>
+      </div>
+    `;
+  }
+
+  function showDenied() {
+    showErrorBox(
+      "클렌징 히스토리 권한 없음",
+      "최고관리자만 조회할 수 있습니다."
+    );
+  }
+
+  async function initSupabase(){
+    const r=await fetch("/auth-config",{cache:"no-store"});
+    const cfg=await r.json();
+    if(!r.ok||!cfg.supabaseUrl||!cfg.supabaseKey)throw Error("로그인 설정 조회 실패");
+    supabaseClient=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{auth:{persistSession:true,storage:sessionStorage,autoRefreshToken:true}});
+  }
+  async function api(path,retry=false){
+    const {data,error}=retry?await supabaseClient.auth.refreshSession():await supabaseClient.auth.getSession();
+    if(error||!data?.session?.access_token)throw Error("로그인이 필요합니다.");
+    const r=await fetch(API+path,{headers:{Authorization:"Bearer "+data.session.access_token},cache:"no-store"});
+    const result=await r.json();
+    if(r.status===401&&!retry)return api(path,true);
+    if(!r.ok||result.ok===false)throw Error(result.error||result.message||"조회 실패");
+    return result;
+  }
+  async function initMe(){
+    const result=await api("/me");
+    me={can_select:result.profile?.role==="super_admin"&&result.profile?.status==="active"};
+    $("user").textContent=result.profile?.display_name||result.user?.email||"최고관리자";
+    document.documentElement.style.visibility="visible";
+    if(!me.can_select){showDenied();return false;}return true;
+  }
+  async function initWeek(){
+    const meta=await api("/cleansing-history/meta");
+    if(meta.latest_week&&!val("week"))$("week").value=meta.latest_week;
+  }
+  let requestSeq=0;
+  async function load(){
+    if(!me.can_select)return;
+    const seq=++requestSeq,p=new URLSearchParams();
+    ["week","camp","wave","route","vendor","biz","reason","limit","q"].forEach(id=>{const v=val(id);if(v)p.set(id,v);});
+    $("summary").textContent="조회 중...";
+    try{
+      const result=await api("/cleansing-history?"+p.toString());
+      if(seq!==requestSeq)return;
+      rows=(result.rows||[]).sort(compareRows);
+      await applyVendorNicknames(rows);
+      if(seq!==requestSeq)return;
+      render();
+      $("summary").textContent=`표시 ${rows.length.toLocaleString("ko-KR")}건 / 조건 ${Number(result.count||0).toLocaleString("ko-KR")}건`+(result.effective_week?" / "+result.effective_week:"");
+    }catch(e){if(seq===requestSeq){$("summary").textContent="조회 실패";throw e;}}
+  }
+  function render() {
+    if (!rows.length) {
+      $("table").innerHTML = '<div class="empty">조회 결과가 없습니다.</div>';
+      return;
+    }
+
+    const edit = false;
+
+    $("table").innerHTML = `
+      <table>
+        <thead>
+          <tr>
+            ${edit ? '<th class="manageCol" style="width:70px">관리</th>' : ""}
+            <th style="width:100px">Week</th>
+            <th style="width:90px">캠프</th>
+            <th style="width:70px">Wave</th>
+            <th style="width:130px">라우트</th>
+            <th style="width:230px">우편번호</th>
+            <th style="width:90px">배송 필요</th>
+            <th style="width:90px">배송 완료</th>
+            <th style="width:90px">수행률</th>
+            <th style="width:80px">등급</th>
+            <th style="width:80px">사유</th>
+            <th style="width:90px">단가</th>
+            <th style="width:230px">벤더사</th>
+            <th class="mobileHideCol" style="width:130px">사업자번호</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rows.map((r, idx) => `
+            <tr class="${rowClass(r, idx)}" data-row-id="${esc(rowId(r))}">
+              <td>${isEditing(r) ? inputCell(r, "week") : esc(r.week)}</td>
+              <td>${isEditing(r) ? inputCell(r, "camp") : esc(r.camp)}</td>
+              <td>${isEditing(r) ? waveCell(r) : displayWave(r)}</td>
+              <td class="routeCell">${isEditing(r) ? inputCell(r, "route") : esc(r.route)}</td>
+              <td class="zipCell">${isEditing(r) ? inputCell(r, "zip") : zipLinks(r.zip, r.camp)}</td>
+              <td class="num">${isEditing(r) ? inputCell(r, "demand", "num") : demandCell(r.demand)}</td>
+              <td class="num">${isEditing(r) ? inputCell(r, "complete", "num") : fmtNum(r.complete)}</td>
+              <td class="num green">${isEditing(r) ? inputCell(r, "execution_rate", "num") : fmtPct(r.execution_rate)}</td>
+              <td>${isEditing(r) ? inputCell(r, "execution_rate_grade") : gradeBadge(r.execution_rate_grade)}</td>
+              <td class="${reasonClass(r.reason)}">${isEditing(r) ? inputCell(r, "reason") : esc(r.reason || "")}</td>
+              <td class="priceCell yellow">${isEditing(r) ? inputCell(r, "price", "num") : fmtWon(r.price)}</td>
+              <td class="vendorCell">${isEditing(r) ? inputCell(r, "vendor_name") : esc(vendorDisplayName(r) || "")}</td>
+              <td class="mobileHideCol">${isEditing(r) ? inputCell(r, "business_number") : esc(r.business_number || "")}</td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    `;
+  }
+
+
+  function captureFileName() {
+    const week = val("week") || "week";
+    const wave = val("wave") || "all";
+    return `cleansing_history_${week}_${wave}`.replace(/[\\/:*?"<>|]/g, "_") + ".png";
+  }
+
+
+  function canvasBlob(canvas) {
+    return new Promise((resolve, reject) => {
+      try {
+        canvas.toBlob(blob => {
+          if (blob) resolve(blob);
+          else reject(new Error("이미지 생성 실패"));
+        }, "image/png");
+      } catch (e) {
+        reject(e);
+      }
+    });
+  }
+
+  function tableCellCopyText(cell) {
+    if (cell?.classList?.contains("zipCell")) {
+      const zipTexts = Array.from(cell.querySelectorAll(".zipLink"))
+        .map(el => (el.textContent || "").trim())
+        .filter(Boolean);
+
+      if (zipTexts.length) return zipTexts.join(" ");
+    }
+
+    const clone = cell.cloneNode(true);
+
+    clone.querySelectorAll("button").forEach(el => {
+      if (el.dataset?.edit || el.dataset?.save) {
+        el.remove();
+      }
+    });
+
+    clone.querySelectorAll(".subNum").forEach(el => {
+      const text = (el.textContent || "").trim();
+      el.replaceWith(document.createTextNode(text ? "\n" + text : ""));
+    });
+
+    clone.querySelectorAll(".zipLink").forEach(el => {
+      const text = (el.textContent || "").trim();
+      el.replaceWith(document.createTextNode(text ? text + " " : ""));
+    });
+
+    clone.querySelectorAll("input,select,textarea").forEach(el => {
+      let value = "";
+
+      if (el.tagName === "SELECT") {
+        value = el.options?.[el.selectedIndex]?.textContent || el.value || "";
+      } else {
+        value = el.value || el.textContent || "";
+      }
+
+      el.replaceWith(document.createTextNode(value));
+    });
+
+    clone.querySelectorAll("br").forEach(el => el.replaceWith(document.createTextNode("\n")));
+
+    const raw = (clone.innerText || clone.textContent || "")
+      .replace(/\u00a0/g, " ")
+      .replace(/[ \t]+\n/g, "\n")
+      .replace(/\n[ \t]+/g, "\n")
+      .replace(/[ \t]{2,}/g, " ")
+      .trim();
+
+    return raw;
+  }
+
+  function tableCellCanvasParts(cell) {
+    const mainText = (() => {
+      if (cell?.classList?.contains("zipCell")) {
+        const zipTexts = Array.from(cell.querySelectorAll(".zipLink"))
+          .map(el => (el.textContent || "").trim())
+          .filter(Boolean);
+
+        if (zipTexts.length) return zipTexts.join(" ");
+      }
+
+      const clone = cell.cloneNode(true);
+
+      clone.querySelectorAll(".subNum").forEach(el => el.remove());
+      clone.querySelectorAll("button").forEach(el => {
+        if (el.dataset?.edit || el.dataset?.save) el.remove();
+      });
+      clone.querySelectorAll(".zipLink").forEach(el => {
+        const text = (el.textContent || "").trim();
+        el.replaceWith(document.createTextNode(text ? text + " " : ""));
+      });
+      clone.querySelectorAll("input,select,textarea").forEach(el => {
+        let value = "";
+        if (el.tagName === "SELECT") value = el.options?.[el.selectedIndex]?.textContent || el.value || "";
+        else value = el.value || el.textContent || "";
+        el.replaceWith(document.createTextNode(value));
+      });
+      clone.querySelectorAll("br").forEach(el => el.replaceWith(document.createTextNode("\n")));
+
+      return (clone.innerText || clone.textContent || "")
+        .replace(/\u00a0/g, " ")
+        .replace(/[ \t]+\n/g, "\n")
+        .replace(/\n[ \t]+/g, "\n")
+        .replace(/[ \t]{2,}/g, " ")
+        .trim();
+    })();
+
+    const subText = Array.from(cell.querySelectorAll(".subNum"))
+      .map(el => (el.textContent || "").trim())
+      .filter(Boolean)
+      .join("\n");
+
+    return { mainText, subText };
+  }
+
+  function splitLongToken(ctx, token, maxWidth) {
+    const out = [];
+    let cur = "";
+
+    for (const ch of String(token || "")) {
+      const test = cur + ch;
+
+      if (cur && ctx.measureText(test).width > maxWidth) {
+        out.push(cur);
+        cur = ch;
+      } else {
+        cur = test;
+      }
+    }
+
+    if (cur) out.push(cur);
+
+    return out;
+  }
+
+  function wrapCanvasText(ctx, text, maxWidth) {
+    const paragraphs = String(text || "")
+      .split(/\n+/)
+      .map(v => v.trim())
+      .filter(Boolean);
+
+    const lines = [];
+
+    for (const paragraph of paragraphs.length ? paragraphs : [""]) {
+      const words = paragraph.split(/\s+/).filter(Boolean);
+
+      if (!words.length) {
+        lines.push("");
+        continue;
+      }
+
+      let line = "";
+
+      for (const word of words) {
+        const candidate = line ? line + " " + word : word;
+
+        if (ctx.measureText(candidate).width <= maxWidth) {
+          line = candidate;
+          continue;
+        }
+
+        if (line) {
+          lines.push(line);
+          line = "";
+        }
+
+        if (ctx.measureText(word).width <= maxWidth) {
+          line = word;
+          continue;
+        }
+
+        const parts = splitLongToken(ctx, word, maxWidth);
+        if (parts.length) {
+          lines.push(...parts.slice(0, -1));
+          line = parts[parts.length - 1] || "";
+        }
+      }
+
+      if (line) lines.push(line);
+    }
+
+    return lines.length ? lines : [""];
+  }
+
+  function cellCanvasAlign(cell) {
+    const cls = cell?.classList;
+
+    if (cls?.contains("routeCell") || cls?.contains("zipCell") || cls?.contains("vendorCell")) {
+      return "left";
+    }
+
+    if (cls?.contains("num") || cls?.contains("priceCell")) {
+      return "right";
+    }
+
+    return "center";
+  }
+
+  function cellCanvasColor(cell, row) {
+    if (row?.classList?.contains("rowClean")) return "#b91c1c";
+    if (row?.classList?.contains("rowWarn")) return "#92400e";
+    if (cell?.querySelector?.(".grade1")) return "#15803d";
+    if (cell?.querySelector?.(".grade2")) return "#4d7c0f";
+    if (cell?.querySelector?.(".grade3")) return "#b45309";
+    if (cell?.querySelector?.(".grade4")) return "#be123c";
+    if (cell?.querySelector?.(".gradeNone")) return "#64748b";
+    if (cell?.classList?.contains("green")) return "#047857";
+    if (cell?.classList?.contains("yellow")) return "#a16207";
+    if (cell?.classList?.contains("red")) return "#b91c1c";
+    if (cell?.classList?.contains("priceCell")) return "#a16207";
+
+    return "#0f172a";
+  }
+
+  function buildTableCanvas(table) {
+    const fontFamily = "'Noto Sans KR',Arial,sans-serif";
+    const measure = document.createElement("canvas").getContext("2d");
+    const dpr = Math.min(2, Math.max(1, window.devicePixelRatio || 1));
+
+    const title = document.querySelector(".head h2")?.textContent?.trim() || "클렌징 히스토리";
+    const summary = $("summary")?.textContent?.trim() || "";
+
+    const rowsDom = Array.from(table.rows || []);
+    const headerRow = rowsDom[0];
+    const skip = new Set();
+
+    const bodyRows = rowsDom.filter(tr => tr.closest("tbody"));
+    const firstHeaderText = headerRow?.cells?.[0]?.textContent?.replace(/\s+/g, "").trim() || "";
+    const firstBodyText = bodyRows[0]?.cells?.[0]?.textContent?.replace(/\s+/g, "").trim() || "";
+
+    if (
+      isSuper() ||
+      firstHeaderText === "관리" ||
+      firstHeaderText.includes("관리") ||
+      firstBodyText === "수정" ||
+      firstBodyText === "저장" ||
+      bodyRows.some(tr => {
+        const c = tr.cells?.[0];
+        const t = c?.textContent?.replace(/\s+/g, "").trim() || "";
+        return c?.classList?.contains("manageCol") || t === "수정" || t === "저장";
+      })
+    ) {
+      skip.add(0);
+    }
+
+    if (headerRow) {
+      Array.from(headerRow.cells).forEach((cell, idx) => {
+        const text = (cell.textContent || "").replace(/\s+/g, "").trim();
+        if (cell.classList.contains("manageCol") || text === "관리") {
+          skip.add(idx);
+        }
+      });
+    }
+
+    const includeCell = (cell, idx) => {
+      const text = (cell?.textContent || "").replace(/\s+/g, "").trim();
+      return !skip.has(idx) &&
+        !cell.classList.contains("manageCol") &&
+        text !== "관리" &&
+        text !== "수정" &&
+        text !== "저장";
+    };
+
+    const colCount = headerRow
+      ? Array.from(headerRow.cells).filter((cell, idx) => includeCell(cell, idx)).length
+      : 0;
+
+    if (!colCount) {
+      throw new Error("복사할 표 컬럼을 찾지 못했습니다.");
+    }
+
+    const rawWidths = headerRow
+      ? Array.from(headerRow.cells)
+          .filter((cell, idx) => includeCell(cell, idx))
+          .map(cell => {
+            const inlineWidth = parseFloat(cell.style.width || "");
+            const rectWidth = cell.getBoundingClientRect?.().width || 0;
+            return Math.max(54, Math.ceil(inlineWidth || rectWidth || 80));
+          })
+      : [];
+
+    const minByIdx = [84, 82, 62, 105, 180, 86, 86, 78, 68, 68, 78, 185, 118];
+    const colWidths = rawWidths.map((w, idx) => {
+      const min = minByIdx[idx] || 70;
+      const max = idx === 4 || idx === 11 ? 220 : idx === 3 ? 140 : 150;
+      return Math.max(min, Math.min(max, w));
+    });
+
+    const tableWidth = colWidths.reduce((a, b) => a + b, 0);
+    const outerPad = 18;
+    const headerTitleHeight = 78;
+    const width = tableWidth + outerPad * 2;
+
+    const prepared = [];
+    let bodyRowIndex = 0;
+
+    for (const tr of rowsDom) {
+      const isHead = tr.closest("thead") != null;
+      const isBody = tr.closest("tbody") != null;
+      const sourceCells = Array.from(tr.cells).filter((cell, idx) => includeCell(cell, idx));
+
+      measure.font = isHead
+        ? `500 11px ${fontFamily}`
+        : `400 10px ${fontFamily}`;
+
+      const cells = sourceCells.map((cell, idx) => {
+        const parts = tableCellCanvasParts(cell);
+
+        measure.font = isHead
+          ? `500 11px ${fontFamily}`
+          : `500 10px ${fontFamily}`;
+        const mainLines = wrapCanvasText(measure, parts.mainText, Math.max(30, colWidths[idx] - 12));
+
+        measure.font = `400 8px ${fontFamily}`;
+        const subLines = parts.subText
+          ? wrapCanvasText(measure, parts.subText, Math.max(30, colWidths[idx] - 12))
+          : [];
+
+        const align = isHead ? "center" : cellCanvasAlign(cell);
+        const color = isHead ? "#0f172a" : cellCanvasColor(cell, tr);
+
+        return { cell, text:parts.mainText, lines:mainLines, subLines, align, color };
+      });
+
+      const lineHeight = isHead ? 15 : 13;
+      const subLineHeight = 10;
+      const minHeight = isHead ? 38 : 40;
+      const rowHeight = Math.max(
+        minHeight,
+        ...cells.map(c => c.lines.length * lineHeight + c.subLines.length * subLineHeight + (c.subLines.length ? 4 : 0) + 14)
+      ) + (tr.classList.contains("waveDivider") ? 6 : 0);
+
+      const bg = isHead
+        ? "#dbeafe"
+        : tr.classList.contains("rowClean")
+          ? "#fff5f5"
+          : tr.classList.contains("rowWarn")
+            ? "#fffbeb"
+            : bodyRowIndex % 2
+              ? "#f8fafc"
+              : "#ffffff";
+
+      prepared.push({
+        tr,
+        isHead,
+        isBody,
+        cells,
+        rowHeight,
+        lineHeight,
+        bg,
+        divider: tr.classList.contains("waveDivider") || (
+          isBody &&
+          prepared.some(row => row.isBody) &&
+          tableCellCopyText(sourceCells[2] || null).trim() !==
+            tableCellCopyText(prepared.filter(row => row.isBody).at(-1)?.sourceCells?.[2] || null).trim()
+        ),
+        sourceCells
+      });
+
+      if (isBody) bodyRowIndex += 1;
+    }
+
+    const tableHeight = prepared.reduce((sum, row) => sum + row.rowHeight, 0);
+    const height = outerPad + headerTitleHeight + tableHeight + outerPad;
+
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.ceil(width * dpr);
+    canvas.height = Math.ceil(height * dpr);
+    canvas.style.width = width + "px";
+    canvas.style.height = height + "px";
+
+    const ctx = canvas.getContext("2d");
+    ctx.scale(dpr, dpr);
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, width, height);
+
+    ctx.fillStyle = "#0f172a";
+    ctx.font = `520 22px ${fontFamily}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillText(title, outerPad, outerPad);
+
+    ctx.font = `400 11px ${fontFamily}`;
+    ctx.fillStyle = "#64748b";
+    const subtitleLine = summary;
+    ctx.fillText(subtitleLine, outerPad, outerPad + 34);
+
+    let y = outerPad + headerTitleHeight;
+
+    for (const row of prepared) {
+      let x = outerPad;
+
+      row.cells.forEach((info, idx) => {
+        const w = colWidths[idx];
+        const h = row.rowHeight;
+
+        ctx.fillStyle = row.bg;
+        ctx.fillRect(x, y, w, h);
+
+        ctx.strokeStyle = "#d8e0ee";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(x + 0.5, y + 0.5, w, h);
+
+        ctx.textBaseline = "middle";
+
+        const subLineHeight = row.isHead ? 0 : 10;
+        const subGap = !row.isHead && info.subLines.length ? 4 : 0;
+        const textH = info.lines.length * row.lineHeight + info.subLines.length * subLineHeight + subGap;
+        let ty = y + h / 2 - textH / 2 + row.lineHeight / 2;
+
+        const setAlign = () => {
+          let tx = x + w / 2;
+          ctx.textAlign = "center";
+
+          if (info.align === "left" || info.align === "start") {
+            ctx.textAlign = "left";
+            tx = x + 7;
+          } else if (info.align === "right" || info.align === "end") {
+            ctx.textAlign = "right";
+            tx = x + w - 7;
+          }
+
+          return tx;
+        };
+
+        ctx.font = row.isHead
+          ? `500 11px ${fontFamily}`
+          : `500 10px ${fontFamily}`;
+        ctx.fillStyle = info.color;
+
+        for (const line of info.lines) {
+          ctx.fillText(line, setAlign(), ty);
+          ty += row.lineHeight;
+        }
+
+        if (!row.isHead && info.subLines.length) {
+          ty += subGap;
+          ctx.font = `400 8px ${fontFamily}`;
+          ctx.fillStyle = row.tr?.classList?.contains("rowClean")
+            ? "#b91c1c"
+            : row.tr?.classList?.contains("rowWarn")
+              ? "#92400e"
+              : "#64748b";
+
+          for (const line of info.subLines) {
+            ctx.fillText(line, setAlign(), ty);
+            ty += subLineHeight;
+          }
+        }
+
+        x += w;
+      });
+
+      if (row.divider) {
+        ctx.fillStyle = "#64748b";
+        ctx.fillRect(outerPad, y + 0.5, tableWidth, 2);
+        ctx.fillRect(outerPad, y + 5.5, tableWidth, 2);
+      }
+
+      y += row.rowHeight;
+    }
+
+    return canvas;
+  }
+
+
+  let copyToastTimer = null;
+
+  function showCopyToast(message) {
+    const el = $("copyToast");
+
+    if (!el) return;
+
+    el.textContent = message || "복사 완료!";
+    el.classList.add("show");
+
+    if (copyToastTimer) clearTimeout(copyToastTimer);
+    copyToastTimer = setTimeout(() => {
+      el.classList.remove("show");
+    }, 1400);
+  }
+
+  function downloadBlob(blob) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = captureFileName();
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(a.href);
+  }
+
+  async function writeImageBlobToClipboard(blob) {
+    if (!blob) throw new Error("이미지 생성 실패");
+
+    if (!navigator.clipboard || !window.ClipboardItem) {
+      throw new Error("이 브라우저에서 이미지 클립보드 복사를 지원하지 않습니다.");
+    }
+
+    // 모바일 크롬/삼성 브라우저에서 async 이미지 생성 후 포커스가 빠지면
+    // Document is not focused 예외가 발생한다. 쓰기 직전에 다시 포커스만 한번 잡고 재시도한다.
+    try {
+      window.focus?.();
+      document.body?.focus?.({ preventScroll:true });
+      $("copyImage")?.focus?.({ preventScroll:true });
+    } catch {}
+
+    try {
+      await navigator.clipboard.write([
+        new ClipboardItem({ "image/png": blob })
+      ]);
+      return true;
+    } catch (err) {
+      const msg = String(err?.message || err || "");
+
+      if (/not focused/i.test(msg)) {
+        await new Promise(resolve => setTimeout(resolve, 80));
+
+        try {
+          window.focus?.();
+          $("copyImage")?.focus?.({ preventScroll:true });
+        } catch {}
+
+        await navigator.clipboard.write([
+          new ClipboardItem({ "image/png": blob })
+        ]);
+
+        return true;
+      }
+
+      throw err;
+    }
+  }
+
+
+  async function copyImage() {
+    if (!rows.length) {
+      showCopyToast("복사할 결과 없음");
+      return;
+    }
+
+    const sourceTable = $("table").querySelector("table");
+
+    if (!sourceTable) {
+      showCopyToast("표를 찾지 못함");
+      return;
+    }
+
+    let blob = null;
+
+    try {
+      try {
+        if (document.fonts?.ready) await document.fonts.ready;
+      } catch {}
+
+      const canvas = buildTableCanvas(sourceTable);
+      blob = await canvasBlob(canvas);
+    } catch (err) {
+      console.error(err);
+
+      if (window.htmlToImage?.toBlob) {
+        let fallbackWrap = null;
+
+        try {
+          fallbackWrap = document.createElement("div");
+          fallbackWrap.className = "captureCloneWrap";
+
+          const clone = sourceTable.cloneNode(true);
+          clone.classList.add("captureTable");
+
+          clone.querySelectorAll(".manageCol").forEach(el => el.remove());
+          clone.querySelectorAll("tr").forEach(tr => {
+            const first = tr.children?.[0];
+            const text = first?.textContent?.replace(/\s+/g, "").trim() || "";
+
+            if (text === "관리" || text === "수정" || text === "저장") {
+              first.remove();
+            }
+          });
+
+          fallbackWrap.appendChild(clone);
+          document.body.appendChild(fallbackWrap);
+
+          blob = await htmlToImage.toBlob(fallbackWrap, {
+            backgroundColor:"#ffffff",
+            pixelRatio:1,
+            cacheBust:true,
+            style:{
+              background:"#ffffff",
+              overflow:"visible"
+            }
+          });
+        } catch (fallbackErr) {
+          console.error(fallbackErr);
+        } finally {
+          fallbackWrap?.remove();
+        }
+      }
+    }
+
+    if (!blob) {
+      showCopyToast("이미지 생성 실패");
+      return;
+    }
+
+    try {
+      await writeImageBlobToClipboard(blob);
+      showCopyToast("복사 완료!");
+      return;
+    } catch (err) {
+      console.warn("[cleansing_history] clipboard copy failed, fallback download", err);
+
+      // 모바일 브라우저에서 포커스/권한 문제로 클립보드 이미지 쓰기가 막히면
+      // alert를 띄우지 않고 PNG 다운로드로 안전하게 대체한다.
+      try {
+        downloadBlob(blob);
+        showCopyToast("복사 제한, 다운로드 완료");
+      } catch (downloadErr) {
+        console.error(downloadErr);
+        showCopyToast("복사 실패");
+      }
+    }
+  }
+
+
+  function isMobileLayout() {
+    try {
+      return window.matchMedia("(max-width:1100px)").matches;
+    } catch {
+      return window.innerWidth <= 1100;
+    }
+  }
+
+  function setFilterCollapsed(collapsed) {
+    const bar = $("bar");
+    const btn = $("filterToggle");
+
+    if (!bar || !btn) return;
+
+    bar.classList.toggle("isCollapsed", !!collapsed);
+    btn.textContent = collapsed ? "검색 펼치기" : "검색 접기";
+    btn.setAttribute("aria-expanded", collapsed ? "false" : "true");
+
+    try {
+      sessionStorage.setItem("clhiFilterCollapsed", collapsed ? "1" : "0");
+    } catch {}
+  }
+
+  function initFilterToggle() {
+    const btn = $("filterToggle");
+    if (!btn) return;
+
+    let saved = "";
+
+    try {
+      saved = sessionStorage.getItem("clhiFilterCollapsed") || "";
+    } catch {}
+
+    const shouldCollapse = saved ? saved === "1" : false;
+    setFilterCollapsed(shouldCollapse);
+
+    btn.onclick = () => {
+      const bar = $("bar");
+      setFilterCollapsed(!bar?.classList.contains("isCollapsed"));
+    };
+  }
+
+
+  function bind() {
+    $("search").onclick = () => load().catch(e => alert(e.message));
+    $("refresh").onclick = $("search").onclick;
+
+    $("reset").onclick = async () => {
+      ["week", "camp", "route", "vendor", "biz", "q"].forEach(id => {
+        $(id).value = "";
+      });
+
+      $("wave").value = "";
+      $("reason").value = "";
+
+      try {
+        await initWeek();
+        await load();
+      } catch (e) {
+        alert(e.message);
+      }
+    };
+
+    $("copyImage").onclick = () => copyImage().catch(e => { console.error(e); showCopyToast("복사 실패"); });
+
+
+    ["week", "camp", "route", "vendor", "biz", "q"].forEach(id => {
+      $(id).addEventListener("keydown", e => {
+        if (e.key === "Enter") {
+          load().catch(err => alert(err.message));
+        }
+      });
+    });
+
+    $("wave").onchange = $("reason").onchange = () => {
+      load().catch(e => alert(e.message));
+    };
+  }
+
+  async function init() {
+    try {
+      await initSupabase();
+      bind();
+      initFilterToggle();
+
+      if (await initMe()) {
+        await initWeek();
+        await load();
+      }
+    } catch (e) {
+      document.documentElement.style.visibility = "visible";
+      showErrorBox("세션/조회 오류", e.message);
+    }
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", init, { once:true });
+  } else {
+    init();
+  }
+})();
+</script>
+</body>
+</html>
