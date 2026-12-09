@@ -974,9 +974,7 @@ async function calculateTonestTerrain(geometry){
    }
   }
  }
- // Bound work before running point-in-polygon over each grid cell.
- const width=(maxX-minX)*111320*Math.cos((minY+maxY)*Math.PI/360),height=(maxY-minY)*111320;
- if(Math.ceil(width/30)*Math.ceil(height/30)*count>10000000)throw httpError(413,"Terrain geometry too complex; select a smaller area");
+ // Use the original ground V3 grid and tile limits, not a vertex-times-grid heuristic.
  return {...await requestAwsTerrariumTerrainStatistics({bbox:[minX,minY,maxX,maxY],geometry}),calculatedAt:new Date().toISOString()};
 }
 
