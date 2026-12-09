@@ -981,7 +981,7 @@ async function calculateTonestTerrain(geometry){
 
 async function handleTonestZipcode(request,env,url,path){
  const {profile}=await requireAccess(request,env,false);
- if(!["admin","super_admin"].includes(profile.role))throw httpError(403,"관리자 전용 기능입니다.");
+ if(profile.role!=="super_admin")throw httpError(403,"최고관리자 전용 기능입니다.");
  if(path==="/zipcode/terrain"&&request.method==="POST"){
   const body=await request.text();if(body.length>500000)throw httpError(413,"Geometry too large");let p;try{p=JSON.parse(body)}catch{throw httpError(400,"Invalid JSON")};
   return json(request,{ok:true,terrain:await calculateTonestTerrain(p.geometry)});
@@ -992,7 +992,8 @@ async function handleTonestZipcode(request,env,url,path){
  if(path==="/zipcode/polygon")return proxyJson(request,env,"/api/v1/zipcode?zipcode="+zip,{method:"GET"});
  if(path==="/zipcode/stats"){
   const key=maroApiKey(env);if(!key)throw httpError(503,"API key not configured");
-  const r=await fetch("https://rgqerimdxkthkcewqbbe.supabase.co/functions/v1/building-stats-read?zipcode="+zip,{headers:{"X-API-Key":key},redirect:"error",signal:AbortSignal.timeout(15000)});
+  const r=await fetch("https://rgqerimdxkthkcewqbbe.supabase.co/functions/v1/building-stats-read?zipcode="+zip,{headers:{"X-API-Key":key},redirect:"manual",signal:AbortSignal.timeout(15000)});
+  if(r.status>=300&&r.status<400)throw httpError(502,"Unexpected redirect from MAROOWELL statistics API");
   return new Response(await r.text(),{status:r.status,headers:{...corsHeaders(request),"Content-Type":"application/json","Cache-Control":"no-store"}});
  }
  if(path==="/zipcode/buildings"){

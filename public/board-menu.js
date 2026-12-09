@@ -4,7 +4,7 @@
   if (window.__TONEST_BOARD_MENU_INIT__) return;
   window.__TONEST_BOARD_MENU_INIT__ = true;
 
-  const BUILD = "20261209-zipcode-v1";
+  const BUILD = "20261209-zipcode-v2";
 
   const PAGES = [
     { key:"home", label:"Home", path:"/home", desc:"투네스트 운영 홈" },
@@ -14,7 +14,7 @@
     { key:"coupang_camp", label:"쿠팡 캠프 조회", path:"/coupang_camp", desc:"공용 캠프 · 본캠프 · 수신 SH · 채번 링크 관리" },
     { key:"route_info", label:"라우트 정보", path:"/route_info", desc:"TO:NEST 라우트 · 단가 · 서서브 정보 · 지도 연결 관리" },
     { key:"coupang_route_map", label:"쿠팡 라우트 지도", path:"/coupang_route_map", desc:"공용 라우트 · 폴리곤 · 입차지 조회 및 통합 수정" },
-    { key:"zipcode_search", label:"우편번호 검색기", path:"/zipcode_search", desc:"우편번호 · 도로명 · 경사도 · 배송호수 (관리자)" },
+    { key:"zipcode_search", label:"우편번호 검색기", path:"/zipcode_search", desc:"우편번호 · 도로명 · 경사도 · 배송호수", restricted:true, superOnly:true },
     { key:"payout", label:"정산", path:"/tonest_payout", desc:"기사별 정산 · 수량 확정 · 정산서 · 지급 확정", restricted:true },
     { key:"account_upload", label:"정산 업로드", path:"/tonest_account_upload", desc:"정산서 등록 · 금액 오류 검증 · 수정본 비교", restricted:true },
     { key:"admin_access", label:"계정 · 권한 관리", path:"/admin_access", desc:"가입 승인 · 역할 · 메일 인증 관리", restricted:true }
@@ -78,6 +78,7 @@
         border-radius:14px;background:rgba(255,255,255,.04);color:#fff;
         text-decoration:none;transition:background .15s,border-color .15s,transform .15s
       }
+      .tn-menu-item[hidden]{display:none!important}
       .tn-menu-item:hover,.tn-menu-item.current{
         transform:translateY(-1px);border-color:rgba(45,212,191,.55);
         background:rgba(20,184,166,.14)
@@ -123,7 +124,7 @@
       </div>
       <div class="tn-menu-list">
         ${PAGES.map(page => `
-          <a class="tn-menu-item ${norm(page.path) === currentPath ? "current" : ""} ${page.restricted ? "restricted" : ""}" href="${esc(page.path)}">
+          <a class="tn-menu-item ${norm(page.path) === currentPath ? "current" : ""} ${page.restricted ? "restricted" : ""}" href="${esc(page.path)}" ${page.superOnly ? 'hidden data-super-only="true"' : ""}>
             <div class="tn-menu-item-title-row">
               <div class="tn-menu-item-title">${esc(page.label)}</div>
               ${page.restricted ? `<span class="tn-menu-admin-badge">최고관리자</span>` : ""}
@@ -140,9 +141,24 @@
       backdrop.classList.remove("open");
       panel.classList.remove("open");
     };
+    let accessSeq=0;
+    async function refreshZipAccess(){
+      const seq=++accessSeq;
+      const items=panel.querySelectorAll("[data-super-only]");
+      items.forEach(el=>el.hidden=true);
+      try{
+        const session=JSON.parse(sessionStorage.getItem("sb-vgwyhdqofjzqfajtolaj-auth-token")||"null");
+        if(!session?.access_token)return;
+        const r=await fetch("https://coupang-camps.tonest-admin.workers.dev/me",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});
+        if(!r.ok)return;
+        const data=await r.json();
+        if(seq===accessSeq&&data.ok&&data.profile?.status==="active"&&data.profile?.role==="super_admin")items.forEach(el=>el.hidden=false);
+      }catch{}
+    }
     const open = () => {
       backdrop.classList.add("open");
       panel.classList.add("open");
+      void refreshZipAccess();
     };
 
     backdrop.addEventListener("click",close);

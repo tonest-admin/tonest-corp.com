@@ -1781,7 +1781,7 @@
           <button id="mergeBtn" type="button">병합</button>
           <button id="saveBtn" type="button">내보내기</button>
           <button id="clearBtn" class="danger" type="button">초기화</button>
-          <button id="shareMapBtn" type="button" title="관리자 전용 검색 링크">지도 공유</button>
+          <button id="shareMapBtn" type="button" title="최고관리자 전용 검색 링크">지도 공유</button>
           <button id="zipGeometryToggle" type="button" aria-pressed="false" title="지도 위 우편번호 구역만 숨깁니다. 건물별 도로명 색상은 유지합니다.">구역 숨기기</button>
         </div>
 
@@ -1854,7 +1854,7 @@
       const session=(await supabase.auth.getSession()).data.session;
       if(!session){location.replace("/?next=%2Fzipcode_search");return;}
       const me=await fetch(API+"/me",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"}).then(r=>r.json());
-      if(!me.ok||!["admin","super_admin"].includes(me.profile?.role)||me.profile?.status!=="active"){alert("관리자 전용 기능입니다.");location.replace("/home");return;}
+      if(!me.ok||me.profile?.role!=="super_admin"||me.profile?.status!=="active"){alert("최고관리자 전용 기능입니다.");location.replace("/home");return;}
       document.documentElement.style.visibility="visible";
       supabase.auth.onAuthStateChange((event,s)=>{if(event==="SIGNED_OUT"||!s)location.replace("/?next=%2Fzipcode_search");});
       window.tnZipFetch=async(url,opts={})=>{
@@ -4134,8 +4134,7 @@
               <div class="buildingStatsMessage">${escapeTerrainHtml(buildingStatus.message || "세대수 데이터를 확인하고 있습니다.")}</div>`;
           } else if (buildingStatus?.state === "error") {
             buildingHtml = `
-              <div class="buildingStatsMessage error">${escapeTerrainHtml(buildingStatus.message || "배송 호수 분석 실패")}</div>
-               <button class="terrainRetry" type="button" data-building-log="${safeZip}">진단 로그 내려받기</button>`;
+              <div class="buildingStatsMessage error">${escapeTerrainHtml(buildingStatus.message || "배송 호수 조회 실패")}</div>`;
           } else if (building) {
             const calculatedText = building.calculatedAt
               ? new Date(building.calculatedAt).toLocaleString("ko-KR")
@@ -5524,7 +5523,7 @@
         }
       }
 
-      async function refreshShareButtonVisibility(){const b=$("#shareMapBtn");if(b){b.classList.add("share-visible");b.style.display="inline-flex";b.title="관리자 전용 검색 링크 복사";}}
+      async function refreshShareButtonVisibility(){const b=$("#shareMapBtn");if(b){b.classList.add("share-visible");b.style.display="inline-flex";b.title="최고관리자 전용 검색 링크 복사";}}
       function showShareToast(message = "링크 복사 완료!") {
         const toast = $("#shareToast");
         if (!toast) return;
@@ -5614,8 +5613,45 @@
       async function createMapShareLink(){
         const zips=collectShareZipcodes();if(!zips.length)return alert("우편번호를 먼저 추가하세요.");
         const u=new URL("/zipcode_search",location.origin);u.searchParams.set("zips",zips.join(","));if(state.mergeMode)u.searchParams.set("merge","1");
-        if(await copyShareUrl(u.toString()))showShareToast("관리자용 검색 링크 복사 완료");else prompt("관리자용 검색 링크",u.toString());
+        if(await copyShareUrl(u.toString()))showShareToast("최고관리자용 검색 링크 복사 완료");else prompt("최고관리자용 검색 링크",u.toString());
       }
+      function clearAll() {
+        state.roadOverlay?.reset();
+        setZipBoundaryVisible(true);
+        for (const arr of state.polygons.values()) arr.forEach(p => p.setMap(null));
+        for (const arr of state.labels.values()) arr.forEach(l => l.setMap(null));
+
+        state.polygons.clear();
+        state.labels.clear();
+        state.geoByZip.clear();
+        state.areaByZip.clear();
+        state.terrainByZip.clear();
+        state.terrainStatusByZip.clear();
+        state.metadataByZip.clear();
+        state.buildingStatsByZip.clear();
+        state.buildingStatusByZip.clear();
+        state.scopeParcelsByZip.clear();
+        state.buildingQueuedZips.clear();
+        $("#zipInput").value = "";
+        closeLocationSearch();
+        clearAllApartmentMarkers();
+
+        clearMerged();
+        setMergeUI(false);
+
+        state.selectedZips.clear();
+        state.activeZip = "";
+        renderZipChips();
+
+        setRoadviewOn(false);
+      }
+
+      function setPanelCollapsed(next) {
+        document.body.classList.toggle("panel-collapsed", !!next);
+        $("#panelToggle").textContent = next ? "검색 패널 열기" : "검색 패널 접기";
+        relayoutMapSoon();
+      }
+
       function bindUI() {
         $("#panelToggle").onclick = () => {
           setPanelCollapsed(!document.body.classList.contains("panel-collapsed"));
@@ -5736,11 +5772,11 @@
       } else {
         initApp();
       }
-    })();
+    })().catch(error=>{console.error("[TO:NEST ZIP]",error);document.documentElement.style.visibility="visible";alert("우편번호 검색기 초기화 실패: "+String(error?.message||error));});
   </script>
   <script>
     window.MW_BOARD_MENU_MODE = "public";
   </script>
-  <script src="/board-menu.js"></script>
+  <script src="/board-menu.js?v=20261209-zipcode-v2"></script>
 </body>
 </html>
