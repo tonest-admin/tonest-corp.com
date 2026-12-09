@@ -1015,7 +1015,7 @@ async function handleTonestCleansingHistory(request,env,url,path){
   if(path.endsWith("/meta")||!allowed.has(k)||params.has(k)||v.length>120)throw httpError(400,"Invalid query");
   params.set(k,v);
  }
- const endpoint="https://cleansinghistory.maroowell.com/api/v1/cleansing-history"+(path.endsWith("/meta")?"/meta":"");
+ const endpoint="https://rgqerimdxkthkcewqbbe.supabase.co/functions/v1/cleansing-history-read"+(path.endsWith("/meta")?"/meta":"");
  const r=await fetch(endpoint+(params.size?"?"+params.toString():""),{method:"GET",headers:{"X-API-Key":key},redirect:"manual",signal:AbortSignal.timeout(20000)});
  if(r.status>=300&&r.status<400)throw httpError(502,"Unexpected source redirect");
  return new Response(await r.text(),{status:r.status,headers:{...corsHeaders(request),"Content-Type":"application/json","Cache-Control":"no-store"}});
