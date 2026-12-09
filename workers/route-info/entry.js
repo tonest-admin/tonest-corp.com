@@ -1,12 +1,12 @@
 import scheduleWorker from "../schedule-api/worker.js";
 
 /**
- * TO:NEST route-info Worker v4 - unified PK
+ * TO:NEST route-info Worker v5 - independent PK
  *
  * Core rule:
- * - public.tonest_route_info.id === MAROOWELL public.subsubroutes.id
- * - no UUID/local bridge PK
- * - all TO:NEST route-info rows are night routes
+ * - public.tonest_route_info.id is tenant-local; external ID is maroowell_subsubroute_id
+ * - local bigint sequence
+ * - wave is independent of local PK
  * - polygon stays only in MAROOWELL subsubroutes.polygon_wgs84
  * - TO:NEST stores business info only; has_polygon is derived at read time
  *
@@ -254,11 +254,10 @@ async function findLocalByRoute(env, camp, routeCode, wave) {
   const rows = await tnFetch(env, "/rest/v1/" + TABLE + "?" + p.toString(), { method: "GET" });
   return Array.isArray(rows) ? rows[0] || null : null;
 }
-async function insertLocal(env, id, record) {
+async function insertLocal(env, record) {
   const payload = { ...record, updated_at: new Date().toISOString() };
-  // Do not send null/undefined ID. PostgreSQL supplies a collision-free
-  // negative local ID; legacy MAROOWELL IDs remain positive.
-  if (id !== null && id !== undefined) payload.id = id;
+  // PostgreSQL allocates the tenant-local ID; never accept external IDs.
+  delete payload.id;
   const rows = await tnFetch(env, `/rest/v1/${TABLE}?select=*`, {
     method: "POST",
     headers: { Prefer: "return=representation" },
@@ -552,7 +551,7 @@ async function mwReadBusinessInfo(env, id) {
 }
 
 async function enrichHasPolygon(env, rows) {
-  const ids = [...new Set((rows || []).map(r => Number(r.maroowell_subsubroute_id || (r.id > 0 ? r.id : null))).filter(v=>Number.isInteger(v)&&v>0))];
+  const ids = [...new Set((rows || []).map(r => Number(r.maroowell_subsubroute_id)).filter(v=>Number.isInteger(v)&&v>0))];
   if (!ids.length) return rows || [];
   const p = new URLSearchParams();
   p.set("select", "id,polygon_wgs84,camp,full_code,code,delivery_location_name,delivery_location_address,is_active");
@@ -560,7 +559,7 @@ async function enrichHasPolygon(env, rows) {
   const mwRows = await mwFetch(env, "/rest/v1/" + MW_ROUTE_TABLE + "?" + p.toString(), { method: "GET" });
   const byId = new Map((Array.isArray(mwRows) ? mwRows : []).map(r => [Number(r.id), r]));
   for (const row of rows || []) {
-    const linkedId = Number(row.maroowell_subsubroute_id || (row.id > 0 ? row.id : null));
+    const linkedId = Number(row.maroowell_subsubroute_id);
     const mw = linkedId > 0 ? byId.get(linkedId) : null;
     row.has_polygon = Boolean(mw?.polygon_wgs84);
     row.maroowell_exists = Boolean(mw);
@@ -621,7 +620,7 @@ async function createRoute(request, env) {
   await validateArrivalCamp(env,record);
   const existing = await findLocalByRoute(env, record.camp, record.route_code,record.wave);
   if (existing) throw duplicateRoute(record);
-  let saved;try{saved=await insertLocal(env,null,{...record,maroowell_sync_status:"pending",maroowell_sync_error:null});}catch(e){if(e.details?.code==="23505")throw duplicateRoute(record);throw e;}
+  let saved;try{saved=await insertLocal(env,{...record,maroowell_sync_status:"pending",maroowell_sync_error:null});}catch(e){if(e.details?.code==="23505")throw duplicateRoute(record);throw e;}
   if (!saved?.id) throw httpError(500, "TO:NEST DB에서 새 라우트 ID를 발급하지 못했습니다.");
   return json(request, { row:{...saved,has_polygon:false,maroowell_exists:false},
     local_saved:true,maroowell_synced:false,sync_pending:true },201);
@@ -659,7 +658,7 @@ async function syncRoute(request, env, id) {
   if (!current) throw httpError(404, "라우트 정보를 찾을 수 없습니다.");
   if (!mwBase(env) || !mwKey(env)) throw httpError(503,
     "투네스트 DB에는 저장되었습니다. MAROOWELL 연동 설정이 없어 동기화는 보류됩니다.");
-  let linked = Number(current.maroowell_subsubroute_id || (id>0?id:null));
+  let linked = Number(current.maroowell_subsubroute_id);
   try {
     if (!linked || linked <= 0) {
       const created=await mwEnsureRoute(env,current);
@@ -702,11 +701,12 @@ async function fromMap(request, env) {
   const body = await readJson(request);
   const source = body?.source || body?.row || body;
   const id = Number(source?.id ?? source?.maroowell_subsubroute_id ?? body?.route_info_id);
-  if (!Number.isFinite(id)) throw httpError(400, "MAROOWELL route id가 필요합니다.");
+  if (!Number.isSafeInteger(id) || id<=0) throw httpError(400, "MAROOWELL route id가 필요합니다.");
 
   const mwInfo = await mwReadBusinessInfo(env, id);
   if (!mwInfo) throw httpError(404, "MAROOWELL 라우트를 찾을 수 없습니다.");
-  let existing = await findLocal(env, id);
+  const linkedRows = await tnFetch(env, `/rest/v1/${TABLE}?maroowell_subsubroute_id=eq.${id}&select=*&limit=1`, {method:'GET'});
+  let existing = Array.isArray(linkedRows) ? linkedRows[0] || null : null;
   if (!existing) existing = await findLocalByRoute(env,mwInfo.camp,mwInfo.route_code,"WAVE1");
 
   // 지도에서 먼저 만든 경우: 야간 벤더가 TO:NEST일 때만 자동 등록.
@@ -723,7 +723,7 @@ async function fromMap(request, env) {
   if(!existing&&!baseRecord.wave)baseRecord.wave="WAVE1";
   const saved = existing
     ? await patchLocal(env, existing.id, {...baseRecord,maroowell_subsubroute_id:id,maroowell_sync_status:"synced",maroowell_sync_error:null})
-    : await insertLocal(env,id,{...baseRecord,maroowell_subsubroute_id:id,maroowell_sync_status:"synced",maroowell_sync_error:null});
+    : await insertLocal(env,{...baseRecord,maroowell_subsubroute_id:id,maroowell_sync_status:"synced",maroowell_sync_error:null});
   return json(request, { ok: true, created: !existing, row: { ...(saved || {}), has_polygon: mwInfo.has_polygon, maroowell_exists: true } });
 }
 
@@ -746,8 +746,8 @@ export default {
       if (path === "/health" && request.method === "GET") {
         return json(request, {
           ok: true,
-          service: "tonest-route-info-v4-unified-pk",
-          unifiedPk: true,
+          service: "tonest-route-info-v5-independent-pk",
+          unifiedPk: false, independentPk: true,
           tonestSupabase: Boolean(supabaseBase(env) && serviceKey(env)),
           maroowellSupabase: Boolean(mwBase(env) && mwKey(env)),
           time: new Date().toISOString()

@@ -29,7 +29,7 @@ test("new row is saved locally without MAROOWELL credentials or external PK",asy
    assert.equal(record.camp,"대구1");
    assert.equal(record.route_code,"114A");
    assert.equal(record.maroowell_sync_status,"pending");
-   return Response.json([{...record,id:-1}]);
+   return Response.json([{...record,id:125}]);
   }
   throw Error("UNEXPECTED "+method+" "+u);
  };
@@ -37,7 +37,7 @@ test("new row is saved locally without MAROOWELL credentials or external PK",asy
   const res=await worker.fetch(req("/routes","POST",{camp:"대구1",route_code:"114A",wave:"WAVE2"}),ENV);
   const json=await res.json();
   assert.equal(res.status,201,JSON.stringify(json));
-  assert.equal(json.row.id,-1);
+  assert.equal(json.row.id,125);
   assert.equal(json.row.maroowell_sync_status,"pending");
   assert.equal(json.local_saved,true);
   assert.equal(json.maroowell_synced,false);
@@ -45,24 +45,24 @@ test("new row is saved locally without MAROOWELL credentials or external PK",asy
  }finally{globalThis.fetch=old;}
 });
 
-test("existing local negative-ID can be edited while external sync is unavailable",async()=>{
+test("existing local positive-ID can be edited while external sync is unavailable",async()=>{
  const old=globalThis.fetch,calls=[];
  globalThis.fetch=async(url,init={})=>{
   const u=new URL(String(url)),method=init.method||"GET";calls.push({u,method,body:init.body});
   if(u.pathname==="/auth/v1/user")return Response.json({id:"test-user"});
   if(u.pathname==="/rest/v1/profiles")return Response.json([{user_id:"test-user",role:"admin",status:"active"}]);
   if(u.pathname==="/rest/v1/tonest_route_info"&&method==="GET")
-   return Response.json([{id:-1,camp:"대구1",route_code:"114A",wave:"WAVE2",is_active:true,rates:{},route_details:[],maroowell_sync_status:"pending"}]);
+   return Response.json([{id:125,camp:"대구1",route_code:"114A",wave:"WAVE2",is_active:true,rates:{},route_details:[],maroowell_sync_status:"pending"}]);
   if(u.pathname==="/rest/v1/tonest_route_info"&&method==="PATCH"){
    const patch=JSON.parse(init.body);
    assert.equal(patch.wave,"WAVE1");
    assert.equal(Object.hasOwn(patch,"route_details"),false);
-   return Response.json([{id:-1,camp:"대구1",route_code:"114A",wave:"WAVE1",maroowell_sync_status:"pending"}]);
+   return Response.json([{id:125,camp:"대구1",route_code:"114A",wave:"WAVE1",maroowell_sync_status:"pending"}]);
   }
   throw Error("UNEXPECTED "+method+" "+u);
  };
  try{
-  const res=await worker.fetch(req("/routes/-1","PATCH",{wave:"WAVE1"}),ENV);
+  const res=await worker.fetch(req("/routes/125","PATCH",{wave:"WAVE1"}),ENV);
   const json=await res.json();
   assert.equal(res.status,200,JSON.stringify(json));
   assert.equal(json.row.wave,"WAVE1");
@@ -77,11 +77,11 @@ test("sync without MAROOWELL credentials reports 503 rather than dropping local 
   const u=new URL(String(url));
   if(u.pathname==="/auth/v1/user")return Response.json({id:"test-user"});
   if(u.pathname==="/rest/v1/profiles")return Response.json([{user_id:"test-user",role:"admin",status:"active"}]);
-  if(u.pathname==="/rest/v1/tonest_route_info")return Response.json([{id:-1,camp:"대구1",route_code:"114A"}]);
+  if(u.pathname==="/rest/v1/tonest_route_info")return Response.json([{id:125,camp:"대구1",route_code:"114A"}]);
   throw Error("UNEXPECTED "+u);
  };
  try{
-  const res=await worker.fetch(req("/routes/-1/sync","POST"),ENV);
+  const res=await worker.fetch(req("/routes/125/sync","POST"),ENV);
   const json=await res.json();
   assert.equal(res.status,503);
   assert.match(json.error,/저장되었/);
@@ -136,7 +136,7 @@ test("arrival ID must belong to same camp; selected name and address override cl
    assert.equal(body.arrival_camp_id,40);
    assert.equal(body.delivery_location_name,"본캠프");
    assert.equal(body.delivery_location_address,"테스트 주소");
-   return Response.json([{...body,id:-40}]);
+   return Response.json([{...body,id:126}]);
   }
   throw Error("Unexpected "+method+" "+u);
  };
