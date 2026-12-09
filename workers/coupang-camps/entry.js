@@ -626,6 +626,7 @@ export default {
         });
       }
 
+      if(path.startsWith("/zipcode/")) return await handleTonestZipcode(request,env,url,path);
       if(path==="/mirror-webhook" && request.method==="POST") {
         return handleMirrorWebhook(request,env);
       }
@@ -765,4 +766,239 @@ export class RealtimeCampDirectory extends WorkerEntrypoint {
     const filter=String(camp||"").trim().toLowerCase();
     return filter?rows.filter(r=>String(r.camp||"").trim().toLowerCase()===filter):rows;
   }
+}
+
+// Source: Maroowell masked ground estimate v3, 2026-09-25. No analysis DB writes.
+const TERRAIN_SLOPE_FLAT_MAX_DEGREES=5,TERRAIN_SLOPE_GENTLE_MAX_DEGREES=15;
+function tnTerrainFetchWithTimeout(url,options,ms){return fetch(url,{...options,signal:AbortSignal.timeout(ms)});}
+
+async function decodeTerrariumRgbPng(buffer) {
+  const u=new Uint8Array(buffer), dv=new DataView(buffer);
+  if(u.length<24 || u[0]!==137 || u[1]!==80 || u[2]!==78 || u[3]!==71) throw httpError(502,'Invalid Terrarium PNG');
+  let pos=8,width=0,height=0,bitDepth=0,colorType=0,interlace=0; const parts=[];
+  while(pos+12<=u.length){
+    const len=dv.getUint32(pos); pos+=4;
+    const type=String.fromCharCode(u[pos],u[pos+1],u[pos+2],u[pos+3]); pos+=4;
+    if(pos+len+4>u.length) throw httpError(502,'Corrupt Terrarium PNG');
+    if(type==='IHDR'){width=dv.getUint32(pos);height=dv.getUint32(pos+4);bitDepth=u[pos+8];colorType=u[pos+9];interlace=u[pos+12];}
+    else if(type==='IDAT') parts.push(u.slice(pos,pos+len));
+    pos+=len+4; if(type==='IEND')break;
+  }
+  if(bitDepth!==8 || colorType!==2 || interlace!==0 || !width || !height) throw httpError(502,`Unsupported Terrarium PNG ${bitDepth}/${colorType}/${interlace}`);
+  let total=0; for(const p of parts)total+=p.length; const z=new Uint8Array(total); let off=0; for(const p of parts){z.set(p,off);off+=p.length;}
+  const ds=new DecompressionStream('deflate');
+  const raw=new Uint8Array(await new Response(new Blob([z]).stream().pipeThrough(ds)).arrayBuffer());
+  const bpp=3,stride=width*bpp, expected=height*(stride+1); if(raw.length<expected)throw httpError(502,'Short Terrarium PNG data');
+  const rgb=new Uint8Array(width*height*3); let ip=0,op=0;
+  const paeth=(a,b,c)=>{const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c};
+  for(let y=0;y<height;y++){
+    const filter=raw[ip++];
+    for(let x=0;x<stride;x++){
+      const v=raw[ip++], a=x>=bpp?rgb[op-bpp]:0, b=y?rgb[op-stride]:0, c=(y&&x>=bpp)?rgb[op-stride-bpp]:0;
+      let q;
+      if(filter===0)q=v; else if(filter===1)q=(v+a)&255; else if(filter===2)q=(v+b)&255; else if(filter===3)q=(v+Math.floor((a+b)/2))&255; else if(filter===4)q=(v+paeth(a,b,c))&255; else throw httpError(502,'Unsupported PNG filter '+filter);
+      rgb[op++]=q;
+    }
+  }
+  return {width,height,rgb};
+}
+
+
+// Mapzen Terrarium fallback. This is a surface-elevation estimate, not a surveyed DTM.
+// Keep the same 5/15 degree classes as the primary terrain calculation.
+const MW_TERRARIUM_SOURCE = "MAPZEN_TERRARIUM_GROUND_V3_20260925";
+const MW_TERRARIUM_METHOD = "masked_low_quantile_ground_7x7_gradient_v3";
+
+function mwTerrainQuantile(values, percentile) {
+  const sorted = [...values].sort((a, b) => a - b);
+  if (!sorted.length) return null;
+  const index = (sorted.length - 1) * percentile;
+  const lo = Math.floor(index), hi = Math.ceil(index);
+  return sorted[lo] * (hi - index || 1) + (hi === lo ? 0 : sorted[hi] * (index - lo));
+}
+
+function mwTerrainRingContains(point, ring) {
+  let inside = false;
+  const [x, y] = point;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
+
+function mwTerrainContains(point, geometry) {
+  const polygons = geometry?.type === "Polygon" ? [geometry.coordinates]
+    : geometry?.type === "MultiPolygon" ? geometry.coordinates : [];
+  if (!polygons.length) throw httpError(400, "Terrain geometry or sample coverage is insufficient.");
+  return polygons.some(rings => mwTerrainRingContains(point, rings[0]) &&
+    !rings.slice(1).some(hole => mwTerrainRingContains(point, hole)));
+}
+
+function mwTerrainMaskedStatistics(grid, dx, dy) {
+  const rows = grid.length, cols = grid[0]?.length || 0;
+  const cells = [];
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    if (Number.isFinite(grid[r][c])) cells.push([r, c]);
+  }
+  if (cells.length < 15) throw httpError(422, "Terrain geometry or sample coverage is insufficient.");
+  const stride = Math.max(1, Math.ceil(cells.length / 384));
+  const slopes = [], ground = [];
+  let candidates = 0;
+  const value = (r, c) => r >= 0 && r < rows && c >= 0 && c < cols ? grid[r][c] : null;
+  for (let i = 0; i < cells.length; i += stride) {
+    candidates++;
+    const [r, c] = cells[i], points = [], gx = [], gy = [];
+    for (let a = -3; a <= 3; a++) {
+      for (let b = -3; b <= 3; b++) {
+        const h = value(r + a, c + b);
+        if (Number.isFinite(h)) points.push([b * dx, a * dy, h]);
+      }
+      // One-sided pairs are also valid near a real polygon boundary. Requiring
+      // symmetric neighbors wrongly discards narrow routes and small islands.
+      for (let start = -3; start <= 1; start++) for (let end = start + 2; end <= 3; end++) {
+        let validX = true, validY = true;
+        for (let step = start; step <= end; step++) {
+          validX &&= Number.isFinite(value(r + a, c + step));
+          validY &&= Number.isFinite(value(r + step, c + a));
+        }
+        if (validX) gx.push((value(r + a, c + end) - value(r + a, c + start)) / ((end - start) * dx));
+        if (validY) gy.push((value(r + end, c + a) - value(r + start, c + a)) / ((end - start) * dy));
+      }
+    }
+    if (points.length < 15 || gx.length < 6 || gy.length < 6) continue;
+    const gradientX = mwTerrainQuantile(gx, 0.5), gradientY = mwTerrainQuantile(gy, 0.5);
+    slopes.push(Math.atan(Math.hypot(gradientX, gradientY)) * 180 / Math.PI);
+    ground.push(mwTerrainQuantile(points.map(([x, y, h]) => h - gradientX * x - gradientY * y), 0.35));
+  }
+  if (slopes.length < 8 || slopes.length / candidates < 0.5) {
+    throw httpError(422, "Terrain geometry or sample coverage is insufficient.");
+  }
+  const min = Math.min(...ground), max = Math.max(...ground);
+  const mean = ground.reduce((a, b) => a + b, 0) / ground.length;
+  const p10 = mwTerrainQuantile(ground, 0.1), p90 = mwTerrainQuantile(ground, 0.9);
+  const flat = slopes.filter(x => x < TERRAIN_SLOPE_FLAT_MAX_DEGREES).length;
+  const gentle = slopes.filter(x => x >= TERRAIN_SLOPE_FLAT_MAX_DEGREES && x < TERRAIN_SLOPE_GENTLE_MAX_DEGREES).length;
+  return {
+    minElevation: min, maxElevation: max, meanElevation: mean,
+    stdevElevation: Math.sqrt(ground.reduce((sum, h) => sum + (h - mean) ** 2, 0) / ground.length),
+    p10Elevation: p10, p90Elevation: p90, elevationRange: max - min, effectiveRange: p90 - p10,
+    sampleCount: cells.length, noDataCount: 0, resolutionMeters: Math.max(dx, dy),
+    meanSlopeDegrees: slopes.reduce((a, b) => a + b, 0) / slopes.length,
+    maxSlopeDegrees: mwTerrainQuantile(slopes, 0.95),
+    flatPercent: flat / slopes.length * 100, gentlePercent: gentle / slopes.length * 100,
+    steepPercent: (slopes.length - flat - gentle) / slopes.length * 100,
+    slopeSampleCount: slopes.length, slopeMethod: MW_TERRARIUM_METHOD, source: MW_TERRARIUM_SOURCE,
+    estimated: true, sampleCoverage: slopes.length / candidates,
+  };
+}
+
+async function requestAwsTerrariumTerrainStatistics(normalized) {
+  const bbox = normalized?.bbox;
+  if (!Array.isArray(bbox) || bbox.length !== 4) throw httpError(400, "Terrain geometry or sample coverage is insufficient.");
+  // The primary Process API payload already contains the normalized Polygon or
+  // MultiPolygon, including holes. Never silently substitute its bounding box.
+  const geometry = normalized.geometry;
+  if (!geometry || !["Polygon", "MultiPolygon"].includes(geometry.type)) {
+    throw httpError(400, "Terrain geometry or sample coverage is insufficient.");
+  }
+  const [minLon, minLat, maxLon, maxLat] = bbox.map(Number);
+  if (![minLon, minLat, maxLon, maxLat].every(Number.isFinite) || minLon >= maxLon || minLat >= maxLat) {
+    throw httpError(400, "Terrain geometry or sample coverage is insufficient.");
+  }
+  const mid = (minLat + maxLat) / 2 * Math.PI / 180;
+  const width = (maxLon - minLon) * 111320 * Math.cos(mid), height = (maxLat - minLat) * 111320;
+  const cols = Math.max(1, Math.ceil(width / 30)), rows = Math.max(1, Math.ceil(height / 30));
+  if (cols * rows > 200000) throw httpError(413, "Terrain geometry or sample coverage is insufficient.");
+  const dx = width / cols, dy = height / rows, zoom = 14, n = 2 ** zoom;
+  const points = [], keys = new Set();
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const lon = minLon + (maxLon - minLon) * (c + 0.5) / cols;
+    const lat = maxLat - (maxLat - minLat) * (r + 0.5) / rows;
+    if (!mwTerrainContains([lon, lat], geometry)) continue;
+    const rad = lat * Math.PI / 180;
+    const wx = (lon + 180) / 360 * n * 256;
+    const wy = (1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2 * n * 256;
+    const tx = Math.floor(wx / 256), ty = Math.floor(wy / 256), key = `${tx}/${ty}`;
+    keys.add(key);
+    points.push({ r, c, key, px: Math.floor(wx - tx * 256), py: Math.floor(wy - ty * 256) });
+  }
+  if (keys.size > 36) throw httpError(413, "Terrain geometry or sample coverage is insufficient.");
+  const tiles = new Map(), pending = [...keys];
+  const consume = async () => {
+    while (pending.length) {
+      const key = pending.shift();
+      const url = `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${zoom}/${key}.png`;
+      const response = await tnTerrainFetchWithTimeout(url, { cf: { cacheTtl: 86400, cacheEverything: true } }, 10000);
+      if (!response.ok) throw httpError(502, `Terrain fallback tile HTTP ${response.status}`);
+      tiles.set(key, await decodeTerrariumRgbPng(await response.arrayBuffer()));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(4, pending.length) }, consume));
+  const grid = Array.from({ length: rows }, () => Array(cols).fill(null));
+  let noDataCount = 0;
+  for (const point of points) {
+    const tile = tiles.get(point.key);
+    const i = (point.py * tile.width + point.px) * 3;
+    const h = tile.rgb[i] * 256 + tile.rgb[i + 1] + tile.rgb[i + 2] / 256 - 32768;
+    if (Number.isFinite(h) && h > -500 && h < 9000) grid[point.r][point.c] = h;
+    else noDataCount++;
+  }
+  const smoothedGrid = grid.map(row => row.slice());
+  for (let r = 0; r < grid.length; r++) for (let c = 0; c < (grid[0]?.length || 0); c++) {
+    if (!Number.isFinite(grid[r][c])) continue;
+    const neighborhood = [];
+    for (let a = -3; a <= 3; a++) for (let b = -3; b <= 3; b++) {
+      const h = grid[r + a]?.[c + b];
+      if (Number.isFinite(h)) neighborhood.push(h);
+    }
+    if (neighborhood.length >= 8) smoothedGrid[r][c] = mwTerrainQuantile(neighborhood, 0.2);
+  }
+  return { ...mwTerrainMaskedStatistics(smoothedGrid, dx, dy), noDataCount };
+}
+async function calculateTonestTerrain(geometry){
+ if(!geometry||!["Polygon","MultiPolygon"].includes(geometry.type))throw httpError(400,"Invalid polygon");
+ const polygons=geometry.type==="Polygon"?[geometry.coordinates]:geometry.coordinates;
+ if(!Array.isArray(polygons)||!polygons.length||polygons.length>200)throw httpError(400,"Invalid polygons");
+ let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity,count=0;
+ for(const rings of polygons){
+  if(!Array.isArray(rings)||!rings.length)throw httpError(400,"Invalid rings");
+  for(const ring of rings){
+   if(!Array.isArray(ring)||ring.length<4)throw httpError(400,"Invalid ring");
+   for(const pt of ring){
+    if(!Array.isArray(pt)||pt.length<2)throw httpError(400,"Invalid point");
+    const [x,y]=pt;
+    if(!Number.isFinite(x)||!Number.isFinite(y)||x<124||x>132||y<32||y>40||++count>30000)throw httpError(400,"Invalid polygon coordinate");
+    minX=Math.min(minX,x);minY=Math.min(minY,y);maxX=Math.max(maxX,x);maxY=Math.max(maxY,y);
+   }
+  }
+ }
+ // Bound work before running point-in-polygon over each grid cell.
+ const width=(maxX-minX)*111320*Math.cos((minY+maxY)*Math.PI/360),height=(maxY-minY)*111320;
+ if(Math.ceil(width/30)*Math.ceil(height/30)*count>10000000)throw httpError(413,"Terrain geometry too complex; select a smaller area");
+ return {...await requestAwsTerrariumTerrainStatistics({bbox:[minX,minY,maxX,maxY],geometry}),calculatedAt:new Date().toISOString()};
+}
+
+async function handleTonestZipcode(request,env,url,path){
+ const {profile}=await requireAccess(request,env,false);
+ if(!["admin","super_admin"].includes(profile.role))throw httpError(403,"관리자 전용 기능입니다.");
+ if(path==="/zipcode/terrain"&&request.method==="POST"){
+  const body=await request.text();if(body.length>500000)throw httpError(413,"Geometry too large");let p;try{p=JSON.parse(body)}catch{throw httpError(400,"Invalid JSON")};
+  return json(request,{ok:true,terrain:await calculateTonestTerrain(p.geometry)});
+ }
+ if(request.method!=="GET")return json(request,{ok:false,error:"Method Not Allowed"},405);
+ const zip=url.searchParams.get("zipcode")||"";
+ if(!/^\d{5}$/.test(zip))throw httpError(400,"우편번호 5자리 필요");
+ if(path==="/zipcode/polygon")return proxyJson(request,env,"/api/v1/zipcode?zipcode="+zip,{method:"GET"});
+ if(path==="/zipcode/stats"){
+  const key=maroApiKey(env);if(!key)throw httpError(503,"API key not configured");
+  const r=await fetch("https://rgqerimdxkthkcewqbbe.supabase.co/functions/v1/building-stats-read?zipcode="+zip,{headers:{"X-API-Key":key},redirect:"error",signal:AbortSignal.timeout(15000)});
+  return new Response(await r.text(),{status:r.status,headers:{...corsHeaders(request),"Content-Type":"application/json","Cache-Control":"no-store"}});
+ }
+ if(path==="/zipcode/buildings"){
+  const offset=Number(url.searchParams.get("offset")||0),limit=Number(url.searchParams.get("limit")||200);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>8000||!Number.isSafeInteger(limit)||limit<1||limit>200)throw httpError(400,"Invalid paging");
+  return proxyJson(request,env,"/api/v1/buildings?zipcode="+zip+"&offset="+offset+"&limit="+limit,{method:"GET"});
+ }
+ return json(request,{ok:false,error:"Not Found"},404);
 }
