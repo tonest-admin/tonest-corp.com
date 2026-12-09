@@ -1,0 +1,696 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="same-origin"><title>TO:NEST | 정산</title>
+<link rel="icon" href="/favicon.ico">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+<style>
+:root{--blue:#118b89;--ink:#14243b;--muted:#687b92;--line:#e2e9f2;--surface:#fff;--bg:#f3f8f7;--red:#b63838;--amber:#966010;--green:#19765c}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.5 system-ui,-apple-system,"Noto Sans KR",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}button:disabled{opacity:.45;cursor:not-allowed}input,select,textarea{border:1px solid #cdd8e6;border-radius:9px;background:white;color:var(--ink);padding:9px 11px;max-width:100%}input[type=checkbox]{accent-color:var(--blue)}button{border:1px solid #d4deea;background:white;border-radius:9px;padding:9px 13px;color:#30455e;font-weight:700}button:hover:not(:disabled){background:#edf4ff;border-color:#adc9f5}button.primary{background:var(--blue);color:white;border-color:var(--blue)}button.primary:hover:not(:disabled){background:#0d53c7}button.danger{color:var(--red)}button.ghost{border:0;background:none}button.small{padding:5px 9px;font-size:12px}a{color:var(--blue)}[hidden]{display:none!important}
+.shell{width:100%;max-width:none;margin:0;padding:10px 14px 32px;min-width:0}
+.topbar{width:100%;min-height:50px;display:flex;align-items:center;gap:8px;padding:7px 10px;position:sticky;top:5px;z-index:20;border:1px solid #dce5e8;border-radius:18px;background:rgba(255,255,255,.99);box-shadow:0 10px 28px rgba(23,54,74,.08)}
+.logo{width:34px;height:34px;flex:0 0 34px;border:1px solid #e3eaf0;border-radius:10px;background:#fff;padding:0;display:grid;place-items:center;box-shadow:0 2px 5px rgba(18,39,59,.08);overflow:hidden}
+.logo img{width:31px;height:31px;max-width:100%;object-fit:contain;display:block}
+.brandTitle{font-size:20px;line-height:1.1;font-weight:650;letter-spacing:-.02em;margin:0;color:#172b36;white-space:nowrap}
+.viewer{border:1px solid #86efac;border-radius:11px;background:#fff;color:#166534!important;height:38px;padding:0 12px;display:flex;align-items:center;font-size:10.5px;font-weight:600;white-space:nowrap}
+.viewer::before{content:"";display:block;width:6px;height:6px;border-radius:50%;background:#22c55e;margin-right:6px}
+.logoutBtn{height:38px;min-height:38px;padding:0 12px;color:#dc2626;background:#fff;border:1px solid #ef4444;border-radius:11px;font-weight:600;font-size:11px}
+.hero{max-width:none}#app .panel,#app .tabs,#app .cards,#app .lowerGrid{min-width:0}
+.tabs{background:#fff;border:1px solid #e2e9f2;border-radius:16px;padding:8px 10px;gap:5px;margin-top:16px;flex-wrap:wrap;box-shadow:0 4px 16px rgba(23,54,74,.035)}
+.tabs button{font-size:12px;font-weight:750;min-height:34px;padding:0 14px;color:#5e7180;border:0;border-radius:9px}
+.tabs button.active{background:#17364a;color:white;border:0}
+.tabs button:hover:not(.active){background:#edf2f5}
+@media(max-width:650px){.topbar{gap:6px;padding:7px 8px}.brandTitle{font-size:16px}.viewer{height:34px;padding:0 8px;max-width:144px;overflow:hidden;text-overflow:ellipsis}.logoutBtn{height:34px;min-height:34px;padding:0 8px}.shell{padding:9px 8px 22px}}.spacer{flex:1}.viewer{font-size:12px;color:var(--muted)}.hero{display:flex;align-items:center;gap:18px;padding:28px 0 21px;flex-wrap:wrap}.hero h1{font-size:28px;letter-spacing:-1px;margin:0}.hero p{margin:5px 0 0;color:var(--muted);font-size:13px}.monthBox{display:flex;align-items:center;gap:10px;margin-left:auto}.monthBox input{font-weight:800;min-width:155px}.badge{display:inline-flex;align-items:center;padding:4px 9px;border-radius:6px;font-size:11px;font-weight:800;background:#e7eef8;color:#4e6683;white-space:nowrap}.badge.good{background:#dff3e9;color:var(--green)}.badge.warn{background:#fff0cf;color:var(--amber)}.badge.bad{background:#ffe4e2;color:var(--red)}.actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.actions .stamp{margin-right:auto;font-size:12px;color:var(--muted)}.tabs{display:flex;gap:27px;border-bottom:1px solid var(--line);margin-top:25px}.tabs button{background:none;border:0;border-bottom:3px solid transparent;border-radius:0;padding:12px 0;font-size:15px;color:var(--muted)}.tabs button.active{border-bottom-color:var(--blue);color:var(--blue)}.tabCount{background:#e6ecf5;font-size:10px;border-radius:10px;padding:2px 6px;margin-left:5px}.banner{margin-top:18px;border:1px solid #e6c992;background:#fff8e7;border-radius:12px;padding:13px 16px;font-size:13px}.banner.error{background:#fff1f0;border-color:#efc6c1;color:#8e3630}.banner.info{background:#edf4ff;border-color:#cbdcf8;color:#365a88}.banner summary{cursor:pointer;font-weight:800}.issueList{max-height:240px;overflow:auto;margin-top:12px}.issue{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #ead9bc}.issue span{flex:1}.issue small{color:var(--muted)}.cards{display:grid;grid-template-columns:repeat(5,1fr);gap:13px;margin:20px 0}.metric{background:white;border:1px solid var(--line);border-radius:15px;padding:18px 19px}.metric span{color:var(--muted);font-size:12px;font-weight:700}.metric b{display:block;font-size:24px;font-weight:850;letter-spacing:-.7px;margin-top:8px;font-variant-numeric:tabular-nums}.metric small{font-size:11px;color:var(--muted);display:block;margin-top:4px}.metric.emphasis{border-color:#b5cffa;background:#ecf3ff}.panel{background:white;border:1px solid var(--line);border-radius:15px;margin:16px 0;overflow:hidden}.panelHead{display:flex;align-items:center;gap:10px;padding:17px 20px;border-bottom:1px solid var(--line);flex-wrap:wrap}.panelHead h2{font-size:15px;margin:0}.panelHead .muted{font-size:12px;color:var(--muted)}.tableWrap{overflow:auto;max-height:62vh}table{border-collapse:collapse;width:100%;font-size:12px}th{background:#f7f9fc;position:sticky;top:0;z-index:1;text-align:left;padding:11px 13px;white-space:nowrap;color:#5c718a;font-size:11px;font-weight:800;border-bottom:1px solid var(--line)}td{border-bottom:1px solid #edf1f7;padding:11px 13px;white-space:nowrap}tr:last-child td{border-bottom:0}tbody tr:hover{background:#f6f9ff}.num{text-align:right;font-variant-numeric:tabular-nums}.negative{color:var(--red)}.cellName{font-weight:800;font-size:13px}.cellSub{font-size:10px;color:var(--muted);margin-top:2px}.num strong{color:var(--ink)}tfoot{font-weight:800;background:#f2f6fc}tfoot td{border-top:1px solid var(--line)}.filter{margin-left:auto;display:flex;gap:7px;align-items:center}.filter input{width:210px;padding:7px 10px}.empty{text-align:center;padding:60px 24px;color:var(--muted)}.empty b{display:block;font-size:20px;color:var(--ink);margin-bottom:10px}.lowerGrid{display:grid;grid-template-columns:1fr 1fr;gap:16px}.lowerGrid .panel{margin-top:0}.bodyPad{padding:17px 20px}.costRow{display:flex;padding:8px 0;gap:12px;border-bottom:1px solid #edf1f7}.costRow b{margin-left:auto}.note{font-size:12px;color:var(--muted);line-height:1.7}.pager{padding:12px 18px;display:flex;align-items:center;gap:9px;font-size:12px;color:var(--muted);border-top:1px solid var(--line)}.paperWrap{overflow:auto;background:#e9eef6;padding:28px}.paper{max-width:870px;min-width:670px;background:white;padding:38px 42px;margin:auto;border-radius:3px;color:#17263c;box-shadow:0 8px 30px #273b5a0c}.paperTop{display:flex;align-items:flex-start;border-bottom:2px solid #1e65dd;padding-bottom:20px}.paper h2{margin:5px 0;font-size:27px;letter-spacing:-1px}.paper .paperMonth{margin-left:auto;text-align:right;font-size:21px;font-weight:900}.paperMeta{display:grid;grid-template-columns:1fr 1fr;gap:9px 24px;margin:23px 0}.paperMeta div{font-size:12px}.paperMeta span{display:block;color:var(--muted);font-size:10px;margin-bottom:3px}.paper h3{font-size:13px;margin:20px 0 10px}.paper table{font-size:12px}.paper th{position:static;background:#edf3fc;color:#395477;padding:10px}.paper td{padding:10px}.payTotal{display:flex;justify-content:space-between;align-items:center;background:#edf4ff;border-radius:10px;padding:18px;margin-top:20px}.payTotal b{font-size:25px;color:#175bc2}.draftMark{color:#b56900;font-size:11px}.footer{font-size:11px;color:var(--muted);margin-top:26px;display:flex;gap:10px;justify-content:space-between}.gate{min-height:100vh;display:grid;place-items:center;padding:30px}.gate>div{background:white;border:1px solid var(--line);border-radius:20px;padding:36px;max-width:600px}.gate h1{font-size:23px}.gate p{color:var(--muted)}dialog{border:1px solid var(--line);border-radius:18px;padding:0;max-width:min(850px,95vw);width:850px;max-height:90vh;color:var(--ink);box-shadow:0 24px 100px #12284933}dialog::backdrop{background:#11243980}.dialogHead{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:center;gap:12px}.dialogHead h2{font-size:18px;margin:0;flex:1}.dialogBody{padding:20px 22px;overflow:auto;max-height:68vh}.dialogFoot{padding:15px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:8px}.formGrid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.formGrid label{font-size:12px;color:#526882}.formGrid label>input:not([type=checkbox]),.formGrid label>select,.formGrid label>textarea{display:block;width:100%;margin-top:5px}.formGrid .wide{grid-column:1/-1}.checkline{display:flex;align-items:center;gap:8px;padding:8px 0}.formSection{grid-column:1/-1;margin:6px 0 -3px;font-size:13px;font-weight:800;border-top:1px solid var(--line);padding-top:14px}.mono{font-family:ui-monospace,monospace;font-size:12px}.toast{position:fixed;bottom:25px;left:50%;transform:translateX(-50%);background:#142c49;color:white;padding:12px 22px;border-radius:10px;box-shadow:0 5px 25px #1233;z-index:9999999;max-width:90vw}.busyLine{height:3px;position:fixed;top:0;left:0;width:100%;background:linear-gradient(90deg,#118b89,#8bc4ff,#118b89);z-index:9999998;animation:pulse 1s infinite alternate}@keyframes pulse{to{opacity:.35}}.dangerText{color:var(--red)}
+@media(max-width:1050px){.shell{width:100%;max-width:none;padding:10px 10px 25px}.cards{grid-template-columns:repeat(3,1fr)}.metric b{font-size:21px}.viewer{display:none}.lowerGrid{grid-template-columns:1fr}.actions .stamp{width:100%}}
+@media(max-width:650px){.hero h1{font-size:24px}.hero{padding:20px 0 14px}.monthBox{width:100%;margin-left:0}.cards{grid-template-columns:repeat(2,1fr)}.metric{padding:14px}.metric b{font-size:20px}.cards .metric:last-child{grid-column:1/-1}.tabs{gap:22px}.formGrid{grid-template-columns:1fr}.formGrid .wide{grid-column:auto}.panelHead{padding:14px}.filter{margin:0;width:100%}.filter input{flex:1;width:120px}.paperWrap{padding:12px}.footer{display:block}.actions button{font-size:12px;padding:8px 10px}}
+@media print{body{background:white}body>*:not(#app){display:none!important}.shell{padding:0;max-width:none}.topbar,.hero,.actions,.tabs,.banner,.cards,.footer,#mainTab,#qtyTab,#statementTab>.panelHead{display:none!important}#statementTab{display:block!important}.panel{border:0;margin:0}.paperWrap{padding:0;background:white;overflow:visible}.paper{box-shadow:none;min-width:0;width:100%;max-width:none;padding:12mm 8mm}.paper th{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:9mm}}
+
+/* V2.1 FULL WIDTH + HOME HEADER: final layout precedence */
+html,body{width:100%;min-width:0}
+body{background:#f3f6f8;color:#172b36}
+#app.shell{width:100%;max-width:none;margin:0;padding:10px 14px 40px;min-width:0}
+#app .topbar{width:100%;height:auto;min-height:50px;display:flex;align-items:center;gap:8px;padding:7px 10px;position:sticky;top:5px;z-index:20;border:1px solid #dce5e8;border-radius:18px;background:#fff;box-shadow:0 10px 28px rgba(23,54,74,.08)}
+#app .logo{width:34px;height:34px;min-width:34px;flex:0 0 34px;border:1px solid #e5edf3;border-radius:10px;background:#fff;box-shadow:0 2px 5px rgba(18,39,59,.08);padding:0;display:grid;place-items:center;overflow:hidden}
+#app .logo img{width:31px;height:31px;object-fit:contain;display:block}
+#app .brandTitle{font-size:20px;font-weight:650;letter-spacing:-.02em;line-height:1;margin:0;color:#172b36}
+#app .viewer{height:38px;min-height:38px;padding:0 12px;border:1px solid #86efac;border-radius:11px;background:#fff;color:#166534;font-size:10.5px;font-weight:600;display:flex;align-items:center}
+#app .logoutBtn{height:38px;min-height:38px;padding:0 12px;border:1px solid #ef4444;border-radius:11px;background:#fff;color:#dc2626;font-size:11px;font-weight:650}
+#app .hero{padding:19px 2px 14px;gap:12px}
+#app .hero h1{font-size:24px;font-weight:760}
+#app .actions{min-width:0}
+#app .tabs{display:flex;gap:5px;flex-wrap:wrap;margin:16px 0 0;padding:8px 10px;background:#fff;border:1px solid #e2e9f2;border-radius:16px;box-shadow:0 4px 16px rgba(23,54,74,.035)}
+#app .tabs button{min-height:34px;height:34px;font-size:12px;font-weight:750;padding:0 14px;border:0;border-radius:9px;color:#5e7180;background:#f2f6f8}
+#app .tabs button.active{color:#fff;background:#17364a;border:0}
+#app .tabs button:hover:not(.active){background:#e8eff3}
+#app .panel,#app .lowerGrid,#app .tableWrap,#app .cards,#app .tabs{max-width:none;min-width:0}
+#app .tableWrap{width:100%}
+@media(max-width:1050px){#app.shell{padding:10px 10px 30px}}
+@media(max-width:650px){#app.shell{padding:9px 8px 25px}#app .topbar{padding:7px 8px;gap:6px}#app .brandTitle{font-size:16px}#app .viewer{height:34px;min-height:34px;padding:0 7px;max-width:135px;overflow:hidden;white-space:nowrap}#app .logoutBtn{height:34px;min-height:34px;padding:0 8px;font-size:10px}#app .tabs{padding:7px;gap:4px}#app .tabs button{padding:0 10px}}
+
+.qtySummary{display:flex;align-items:center;flex-wrap:wrap;gap:10px 24px;background:#f8fafc;border-bottom:1px solid var(--line)}
+.qtySummary span{color:var(--muted);font-size:12px}.qtySummary b{color:var(--ink);font-size:17px;margin-left:7px}
+.qtyActions{display:flex;gap:5px;flex-wrap:wrap}.qtyIds{white-space:normal;overflow-wrap:anywhere;max-width:220px}
+.qtyGroupStart td{border-top:2px solid #dbe5ef}
+.assignmentCal{border:1px solid var(--line);border-radius:12px;padding:12px;margin:0;background:#f8fafc}
+.assignmentCal h3{font-size:14px;margin:0 0 6px}.calLegend{display:flex;gap:12px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:6px 0 9px}
+.calLegend span:before{content:"";display:inline-block;width:9px;height:9px;margin-right:4px;border-radius:3px;background:#dce5ee}
+.calLegend .day:before{background:#85c9a5}.calLegend .night:before{background:#aebff5}.calLegend .mixed:before{background:#e9bd7a}
+.calGrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+.calWeek{font-size:11px;text-align:center;color:#64748b;padding:3px 0}
+.calCell{min-width:0;min-height:82px;border:1px solid #e2e8f0;background:#fff;border-radius:8px;padding:5px;display:flex;flex-direction:column;align-items:stretch;gap:3px;text-align:left;color:#18354a;font-weight:500;white-space:normal;overflow-wrap:anywhere;font-size:10px}
+.calCell b{font-size:11px;line-height:1.2}.calCell small{font-size:10px;line-height:1.3}
+.calCell.day{background:#edf9f1;border-color:#a4d9b7}.calCell.night{background:#eef2ff;border-color:#b8c7f0}.calCell.mixed{background:#fff5df;border-color:#eac68a}
+.calCell[aria-pressed=true]{outline:2px solid #118b89;outline-offset:-2px;box-shadow:0 0 0 2px #c2d6ff}
+.calCell:disabled{opacity:.45;background:#f1f4f7;cursor:default}.calBlank{min-width:0}
+.calSelected{margin:9px 0 0;padding:8px 10px;background:white;border:1px solid var(--line);border-radius:8px;font-size:12px}
+.calOutside{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}.calOutside .calCell{min-width:90px}
+@media(max-width:650px){.calGrid{gap:3px}.calCell{min-height:72px;padding:3px;font-size:9px}.calCell b,.calCell small{font-size:9px}.assignmentCal{padding:7px}.qtySummary{gap:8px 14px}.filter{flex-wrap:wrap}}
+
+.qrReport{background:#fff;color:#17324c;padding:24px;box-sizing:border-box;font:14px/1.45 system-ui,sans-serif}.qrHead{display:flex;align-items:center;justify-content:space-between;gap:20px;border-bottom:2px solid #bad8fa;padding-bottom:15px;margin-bottom:15px}.qrBrand{display:flex;align-items:center;gap:10px}.qrBrand img{width:58px;height:58px;object-fit:contain}.qrWord{font:36px sans-serif,system-ui,sans-serif;color:#16a7a4}.qrHead h2{margin:0;font-size:23px}.qrHead p{margin:3px 0;color:#647b91;font-size:12px;text-align:right}.qrStats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-bottom:15px}.qrStat{border:1px solid #dbe7f5;border-radius:10px;background:#f3f8ff;text-align:center;padding:10px}.qrStat small{display:block;color:#60758c}.qrStat b{font-size:23px}.qrColumns{display:grid;grid-template-columns:44fr 56fr;gap:14px;align-items:start}.qrLeft{display:grid;gap:14px;min-width:0}.qrSection{border:1px solid #d6e3f2;border-radius:10px;overflow:hidden;min-width:0}.qrSection h3{margin:0;padding:10px 12px;background:#e5f0ff;color:#174b86;font-size:15px}.qrSection.loss h3{background:#e9f5e9;color:#27653d}.qrSection table{width:100%;border-collapse:collapse;font-size:12px}.qrSection th{position:static;padding:7px;background:#f1f5fa;white-space:nowrap}.qrSection td{padding:7px;white-space:normal;overflow-wrap:anywhere}.qrSection .num{text-align:right;white-space:nowrap}.qrSection tfoot{background:#edf4fd}.qrSection tbody tr:nth-child(even){background:#fafcff}.qrEmpty{text-align:center;color:#607890;padding:16px!important}.qrNote{font-size:11px;color:#607890;margin:12px 0 0}
+.qrReport .qrBrand .qrWord{font-family:sans-serif,sans-serif!important;font-weight:400!important;color:#16a7a4!important}.qrBrand .qrWord img{width:250px;height:53px;object-fit:contain}.qtyCheck{width:36px;text-align:center}.qtyCheck input{width:16px;height:16px}.qtyToolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px}.qtyToolbar select{max-width:180px}.qtyToolbar input{width:175px}.qtySelection{color:var(--muted);font-size:12px}.qtySummaryName{font-weight:800}.qtySummaryName:hover{color:var(--blue)}.qrColumns{grid-template-columns:minmax(0,44fr) minmax(0,56fr)}@media(max-width:850px){.qtyToolbar{width:100%}.qtyToolbar select{flex:1;min-width:110px}.qtyToolbar input{flex:1;min-width:120px}}
+.qrBrand .qrCombined{display:block;object-fit:contain;max-width:none;flex:none}.qrSection .qrFresh{text-align:right;white-space:nowrap;color:#17634a}.qrStat.fresh{background:#edf8ef;border-color:#d7eadb}.qrStat.fresh b{color:#226843;font-size:21px}.qrSection th,.qrSection td{padding:6px}
+
+/* Compact quantity report: the same alignment and rules apply to all table cells. */
+.qrReport{padding:20px}.qrColumns{grid-template-columns:minmax(0,46fr) minmax(0,54fr);gap:10px}.qrLeft{gap:10px}.qrHead{padding-bottom:12px;margin-bottom:12px}.qrStat{padding:8px 5px}.qrStat b{font-size:21px}.qrSection h3{padding:8px 10px}
+.qrReport .qrSection table{table-layout:fixed;border-collapse:collapse;font-size:12px}
+.qrReport .qrSection th,.qrReport .qrSection td,.qrReport .qrSection .num,.qrReport .qrSection .qrFresh{text-align:center;vertical-align:middle;padding:6px 3px;border-bottom:1px solid #e0e8f1;border-right:1px solid #e0e8f1;line-height:1.35;font-variant-numeric:tabular-nums}
+.qrReport .qrSection th{font-size:11px;font-weight:700;white-space:normal}.qrReport .qrSection td:last-child,.qrReport .qrSection th:last-child{border-right:0}.qrReport .qrSection tfoot td{border-bottom:0;font-weight:800}.qrReport .qrSection .qrEmpty{padding:14px 4px!important}.qrReport .qrSection .num,.qrReport .qrSection .qrFresh{white-space:nowrap}.qrReport .qrSection.loss td{overflow-wrap:anywhere}.qrReport .qrSection .qrFresh{font-size:11px}
+.qrReport .qrSection .qrLoss{white-space:nowrap;color:#9b3b3b;font-variant-numeric:tabular-nums}.qrReport .qrSection.loss tfoot td{background:#edf4ec}.qrReport .qrSection.loss td:nth-child(4){word-break:keep-all;overflow-wrap:anywhere}
+.qtyLossPanel{margin-top:12px}.qtyLossPanel .tableWrap{max-height:none}.qtyLossPanel table{width:100%;table-layout:fixed}.qtyLossPanel th,.qtyLossPanel td{white-space:normal;text-align:center;vertical-align:middle;border-right:1px solid var(--line);overflow-wrap:anywhere}.qtyLossPanel th:last-child,.qtyLossPanel td:last-child{border-right:0}.qtyLossPanel .qrLoss{color:#9b3b3b;white-space:nowrap}.qtyLossPanel tfoot td{font-weight:800;background:#eef5ef}.qtyLossPanel .lossWarning{padding:10px 14px;color:#98601d;background:#fff8e7;font-size:12px}.qtyLossPanel .qrEmpty{text-align:center;padding:18px;color:var(--muted)}
+#qtyPreviewDialog{width:min(1380px,96vw);max-width:96vw;max-height:94vh;padding:0}.qtyPreviewBody{background:#eef2f6;max-height:76vh;overflow:auto;padding:14px}.qtyPreviewBody p{margin:0 0 10px;overflow-wrap:anywhere}.qtyPreviewBody img{display:block;width:100%;height:auto;background:white;box-shadow:0 2px 12px #17263c15}.qtyPreviewBody img:not([src]){display:none}
+@media(max-width:650px){.qtyLossPanel table{min-width:630px}.qtyPreviewBody{padding:6px}}
+.paper{max-width:900px;padding:32px;background:#fff}.stTitle{display:flex;align-items:center;justify-content:center;gap:12px;margin-bottom:22px}.stTitle img{width:48px;height:55px;object-fit:contain}.stTitle h2{font-size:23px;text-align:center}.stMetaLine{display:flex;justify-content:space-between;font-size:12px;margin-bottom:8px}.paper table{width:100%;border-collapse:collapse;table-layout:fixed}.paper th,.paper td{border:1px solid #d0d9e5;padding:8px 7px;text-align:center;vertical-align:middle;overflow-wrap:anywhere}.paper th,.stBand{background:#e8eef8;color:#243e60;font-weight:800}.stBand{text-align:center;padding:10px;margin:16px 0 0!important}.stPeriod{margin-top:18px}.stColumns{display:grid;grid-template-columns:56fr 44fr;gap:8px;align-items:start}.stDeduct .num{color:#aa3030}.paper tfoot{background:#e8eef8;font-weight:800}.stSign{text-align:center;padding:20px 0 4px}.stSign strong{font-size:22px}.stSign p{font-size:13px}.paper .payTotal{border:1px solid #b9d0ed}.paper .num{text-align:right}@media print{#statementList{display:none!important}.paperWrap[hidden]{display:none!important}.paper{padding:4mm}.stTitle h2{font-size:20px}.paper td,.paper th{padding:6px}.stBand,.paper th,.payTotal{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+.stSignature{display:flex;align-items:center;justify-content:center;gap:10px}.stSeal{width:64px;height:64px;object-fit:contain;flex:none}
+.mainReportActions{display:grid;gap:5px;margin-top:4px}.mainReportActions>div{display:flex;flex-wrap:wrap;gap:4px}.mainReportActions button{white-space:nowrap}
+.dragonSeparate{margin-top:36px;padding-top:30px;border-top:3px solid #dbe5f0}.paper .stTitle{border-bottom:2px solid #dce7f3;padding-bottom:14px}.paper .stTitle h2{font-size:22px;letter-spacing:-.6px}.paper .stBand{border-radius:7px 7px 0 0;background:#e9f1fb;color:#193e68}.paper .stInfo th{background:#f0f4fa}.paper .payTotal{background:#e9f2fd;border-radius:8px;padding:16px}.paper .stSign{padding-top:14px}.paper .stSeal{width:58px;height:58px}.dragonItems td,.dragonItems th{font-size:12px;padding:7px 4px}.dragonItems th:first-child{width:15%}.dragonItems th:last-child{width:17%}
+.paper .dragonLossBlock{margin-top:16px;border:1px solid #d8e5dc;border-radius:10px;overflow:hidden}.paper .dragonLossBlock h3{margin:0;padding:10px 12px;text-align:left;background:#e7f3e8;color:#276541;font-size:14px}.paper .dragonLossTable{table-layout:fixed;width:100%;border-collapse:collapse}.paper .dragonLossTable th,.paper .dragonLossTable td{white-space:normal;overflow-wrap:anywhere;word-break:normal;line-height:1.5;padding:8px 5px;border:1px solid #e1e8f0;vertical-align:middle;font-size:12px}.paper .dragonLossTable th{background:#eef3f9;color:#60748d}.paper .dragonLossTable tbody tr:nth-child(even){background:#f6f9fc}.paper .dragonLossTable tfoot td{background:#e9f2e8;font-weight:800}.paper .dragonLossTable .lossMoney{color:#aa3030;white-space:nowrap;font-variant-numeric:tabular-nums}.paper .dragonLossTable td:first-child{white-space:nowrap}.paper .dragonItems td,.paper .dragonItems th{white-space:normal;overflow-wrap:anywhere}
+</style>
+</head>
+<body>
+<div id="loadingGate" class="gate"><div><span class="brand">TO:NEST</span><h1 id="gateTitle">정산 접근 권한 확인 중</h1><p id="gateText">서버에서 계정과 로그인 세션을 확인합니다.</p><a id="loginLink" href="/?next=%2Ftonest_payout" hidden>로그인으로 이동</a></div></div>
+<div id="busyLine" class="busyLine" hidden></div>
+<div id="app" class="shell" hidden>
+ <header class="topbar"><a id="tnBoardMenuToggle" class="logo" href="/home" aria-label="메뉴 열기"><img src="/favicon.ico?v=2" alt="투네스트 로고"></a><h1 class="brandTitle">투네스트 정산</h1><span class="spacer"></span><span id="viewer" class="viewer"></span><button id="logoutBtn" class="logoutBtn" type="button">로그아웃</button></header>
+ <section class="hero"><div><h1>월별 정산 현황</h1></div><div class="monthBox"><span id="quantityStatus" class="badge">수량 미조회</span><span id="monthStatus" class="badge">저장 전</span><input id="month" type="month" aria-label="정산월"><button id="reload">조회</button></div></section>
+ <div class="actions"><span id="savedStamp" class="stamp">정산월을 선택한 후 조회하세요.</span><button id="openAssignment">귀속 변경</button><button id="openCosts">고정비</button><button id="openMonthSettings">월별 기준</button><button id="openHistory">저장 이력</button><button id="checkSource">원본 변경 확인</button><button id="calculate" class="primary">계산 후 저장</button><button id="confirmQuantity" style="color:#166534">수량 확정</button><button id="confirmMonth">정산 확정</button></div>
+ <nav class="tabs" role="tablist"><button class="active" id="tabMain" data-tab="main" role="tab" aria-selected="true" aria-controls="mainTab">Main <span id="driverCount" class="tabCount">0</span></button><button id="tabQty" data-tab="qty" role="tab" aria-selected="false" aria-controls="qtyTab">수량 확인</button><button id="tabStatement" data-tab="statement" role="tab" aria-selected="false" aria-controls="statementTab">신형정산</button></nav>
+ <div id="staleBanner" class="banner info" hidden></div><div id="errorBanner" class="banner error" hidden></div><details id="reviewBanner" class="banner" hidden><summary id="reviewSummary"></summary><div id="issues" class="issueList"></div></details>
+ <section id="mainTab" role="tabpanel" aria-labelledby="tabMain">
+  <div id="metrics" class="cards"></div>
+  <div class="panel"><div class="panelHead"><h2>기사별 정산 Main</h2><span id="periodText" class="muted"></span><div class="filter"><input id="driverFilter" placeholder="이름 / 캠프 / ID 검색"><button id="exportMain" class="small">CSV 내려받기</button></div></div><div class="tableWrap"><table><thead><tr><th>기사 / 캠프</th><th class="num">일수</th><th class="num">배송</th><th class="num">반품</th><th class="num">원본 수입 (VAT 포함)</th><th class="num">지급 총액</th><th class="num">고용·산재</th><th class="num">실지급액 (일반 + 용차)</th><th class="num">차액</th><th class="num">엑셀 비교</th><th>관리</th></tr></thead><tbody id="mainBody"></tbody></table></div></div>
+  <div class="panel"><div class="panelHead"><h2>외부업체 용차 정산</h2><button class="small" id="addHeroes">+ 등록</button></div><div id="heroesSummary" class="bodyPad"></div></div>
+  <div class="lowerGrid"><div class="panel"><div class="panelHead"><h2>회사 수지</h2><span class="muted">모든 금액은 현금 수지 기준</span></div><div id="companySummary" class="bodyPad"></div></div><div class="panel"><div class="panelHead"><h2>이번 달 고정비</h2><span class="muted">저장본의 비용은 기본값 변경에 영향받지 않음</span></div><div id="costSummary" class="bodyPad"></div></div></div>
+ </section>
+ <section id="qtyTab" role="tabpanel" aria-labelledby="tabQty" hidden><div class="panel"><div class="panelHead"><h2>기사별 수량 확인</h2><span class="muted">정산 원본 기준 기사·출근일자별 집계</span><div class="filter qtyToolbar"><select id="qtyCamp" aria-label="캠프"></select><select id="qtyWave" aria-label="주야간"><option value="">전체 근무</option><option value="주간">주간</option><option value="야간">야간</option><option value="미지정">미지정</option></select><select id="qtyDriver" aria-label="수량 기사"></select><input id="qtyFilter" placeholder="기사명 / ID 검색"><button id="exportQty" class="small">CSV</button><button id="previewQty" class="small">수량표 이미지 확인</button><button id="pngQty" class="small primary">수량표 PNG 다운로드</button><button id="pngQtyBatch" class="small primary" hidden>선택 기사 PNG 일괄 다운로드</button></div></div><div id="qtySummary" class="bodyPad qtySummary"></div><div class="tableWrap"><table id="qtyDailyTable"><thead id="qtyHead"><tr><th>출근일자 / 배송일</th><th>정산 기사</th><th>원본 ID</th><th class="num">원본 배송</th><th class="num">원본 반품</th><th class="num">지급 배송</th><th class="num">지급 반품</th><th class="num">지급 합계</th><th>구분</th><th>관리</th></tr></thead><tbody id="qtyBody"></tbody><tfoot id="qtyTotals"></tfoot></table></div><div class="pager"><span id="qtyCount"></span><span class="spacer"></span><button id="qtyPrev" class="small">이전</button><span id="qtyPage"></span><button id="qtyNext" class="small">다음</button></div></div><div class="panel qtyLossPanel" id="qtyDragonPanel" hidden><div class="panelHead"><h2>용차 수량 확인</h2><span class="muted">용차 별도 정산 · 일반 정산 수량과 중복 합산하지 않음</span></div><div class="tableWrap" id="qtyDragonContent"></div></div><div class="panel qtyLossPanel" id="qtyLossPanel" hidden><div class="panelHead"><h2>분실 · 파손</h2><span class="muted" id="qtyLossLabel"></span></div><div id="qtyLossContent" class="tableWrap"></div></div><div class="panel"><div class="panelHead"><h2>채번 / 반품 요청 참고</h2><span class="muted">수기반영과 중복 지급되지 않도록 검증용으로만 표시</span></div><div id="numberingSummary" class="bodyPad"></div></div></section>
+ <section id="statementTab" class="panel" role="tabpanel" aria-labelledby="tabStatement" hidden><div class="panelHead"><h2>신형정산</h2><div class="filter qtyToolbar"><select id="statementCamp" aria-label="캠프"></select><select id="statementWave" aria-label="주야간"></select><select id="statementDriver" aria-label="정산서 기사"></select><input id="statementSearch" placeholder="기사명 / ID 검색"><span id="statementBatchCount" class="muted" aria-live="polite"></span></div><span class="spacer"></span><button id="printStatement">인쇄 / PDF</button><button id="previewStatement">정산서 이미지 확인</button><button id="pngStatement" class="primary">PNG 다운로드</button></div><div id="statementList"></div><div class="paperWrap"><div id="paper" class="paper"></div></div></section>
+ <footer class="footer"><span>권한은 서버에서 검증합니다. 저장본이 없으면 원본 DB로 미저장 미리보기를 표시하며, 확정 전에는 반드시 검토하세요.</span><span>MW PAYOUT 2.1</span></footer>
+</div>
+<dialog id="dialog"><div class="dialogHead"><h2 id="dialogTitle"></h2><button id="closeDialog" class="ghost" aria-label="닫기">✕</button></div><div id="dialogBody" class="dialogBody"></div><div id="dialogFoot" class="dialogFoot"></div></dialog>
+<dialog id="qtyPreviewDialog" aria-labelledby="qtyPreviewTitle"><div class="dialogHead"><h2 id="qtyPreviewTitle">수량표 미리보기</h2><button id="qtyPreviewClose" class="ghost" aria-label="닫기">✕</button></div><div class="dialogBody qtyPreviewBody"><p id="qtyPreviewFilename" class="note"></p><img id="qtyPreviewImage" alt="다운로드할 실제 기사별 수량표"></div><div class="dialogFoot"><button id="qtyPreviewCancel">닫기</button><button id="qtyPreviewDownload" class="primary">PNG 다운로드</button></div></dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<script>
+(()=>{'use strict';
+const $=s=>document.querySelector(s),esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=v=>Number(v||0).toLocaleString('ko-KR',{maximumFractionDigits:2});let cfg={};
+const API='https://vgwyhdqofjzqfajtolaj.supabase.co/functions/v1/tonest-payout', state={data:null,preview:null,previewError:'',busy:false,tab:'main',driver:'',page:0,month:'',sourceChanged:false};let supa,toastTimer;
+const ISSUE={SPLIT_SOURCE_NOT_FOUND:'공동 정산 원본 계정·일자 확인',SPLIT_INVALID_PARTICIPANTS:'공동 정산 참여 기사 확인',HEROES_SOURCE_NOT_FOUND:'외부업체 원본 계정·일자 확인',EXTERNAL_OWNER_UNRESOLVED:'용차 기사 식별 불가',NEGATIVE_SETTING:'음수 설정값',NEGATIVE_UNIT_PRICE:'음수 적용 단가',UNMATCHED_OWNER:'귀속 기사 미지정',AMBIGUOUS_OWNER:'동일 ID 중복 기사',ASSIGNMENT_CONFLICT:'귀속 규칙 충돌',MASTER_RATE_REQUIRED:'투네스트 정보 단가·수수료 미등록',MASTER_RATE_INVALID:'투네스트 정보 단가·수수료 형식 오류',VAT_FLAG_REQUIRED:'부가세 제외 여부 설정',INSURANCE_FLAG_REQUIRED:'투네스트 정보 고용산재 미등록',EXCEL_REFERENCE_DIFFERENCE:'엑셀 참고금액과 차이',MANUAL_DELIVERY_NOT_PAID:'수기반영 배송 수량 제외 검토',OUTSIDE_PERIOD_NOT_PAID:'산정기간 밖 수량 검토',RATE_NOT_FOUND:'라우트 단가 없음',RATE_CONFLICT:'라우트 단가 중복',RATE_PERIOD_CONFLICT:'단가 적용기간 중복',RATE_ROLE_NOT_FOUND:'직책별 단가 없음',UNSUPPORTED_CATEGORY:'미등록 정산 구분',INSURANCE_RULES_REVIEW_REQUIRED:'월별 고용·산재 계산 기준 확인',FIXED_COSTS_REVIEW_REQUIRED:'월별 고정비 확인',NO_SOURCE_ROWS:'해당 월 원본 없음',NEGATIVE_PAYOUT:'지급액이 음수',UNASSIGNED_AMOUNT:'미귀속 원본 금액 (VAT 제외)',ADJUSTMENT_REASON_REQUIRED:'수동 조정 사유 필요'};
+const ERR={QUANTITY_LOCKED:'수량 확정 상태입니다. 수량 재개방 후 수정하세요.',QUANTITY_CONFIRM_REQUIRED:'수량을 먼저 확정하세요.',QUANTITY_CHANGED_REOPEN:'확정 수량과 현재 계산본이 다릅니다. 수량을 재개방하고 다시 확정하세요.',QUANTITY_UNRESOLVED_ERRORS:'수량·귀속 검토 항목을 먼저 해결하세요.',REOPEN_REASON_REQUIRED:'재개방 사유를 입력하세요.',SPLIT_SOURCE_NOT_FOUND:'해당 계정·배송일 원본이 없습니다.',SPLIT_INVALID_PARTICIPANTS:'원래 기사 외의 참여 기사를 중복 없이 선택하세요.',ASSIGNMENT_DAY_CONFLICT:'해당 계정·배송일의 기존 귀속 규칙을 수정하세요.',ASSIGNMENT_SOURCE_NOT_FOUND:'해당 계정·배송일 원본이 없습니다.',ASSIGNMENT_LEGACY_CONDITIONS:'새로고침 후 배송일 하나만 선택하세요.',HEROES_SOURCE_NOT_FOUND:'해당 정산월의 계정·배송일 원본이 없습니다.',HEROES_INVALID_AMOUNT:'외부업체 지급액은 0 이상의 정수로 입력하세요.',SESSION_TIMEOUT:'로그인 확인 시간이 초과되었습니다. 새로고침하거나 다시 로그인해 주세요.',SESSION_UNAVAILABLE:'로그인 확인 서비스에 연결할 수 없습니다.',PAYOUT_TIMEOUT:'정산 조회 응답 시간이 초과되었습니다. 다시 시도해 주세요.',PAYOUT_INVALID_RESPONSE:'정산 서비스 응답을 확인할 수 없습니다.',authentication_required:'로그인이 필요합니다.',session_expired:'로그인이 만료되었습니다. 다시 로그인해 주세요.',upstream_unavailable:'정산 서비스에 연결할 수 없습니다. 다시 시도해 주세요.',insufficient_role:'정산 접근 권한이 없습니다.',PAYOUT_ACCESS_DENIED:'활성 최고관리자만 접근할 수 있습니다.',LOGIN_REQUIRED:'로그인이 필요합니다.',REVISION_CONFLICT:'다른 화면에서 수정했습니다. 닫고 다시 조회한 뒤 작업해 주세요.',MONTH_LOCKED:'확정된 월입니다. 재개방 후 수정하세요.',SOURCE_CHANGED_RECALCULATE:'원본이 변경되었습니다. 다시 계산해 저장하세요.',UNRESOLVED_ERRORS:'미해결 검토 항목이 있어 확정할 수 없습니다.',RECALCULATION_REQUIRED:'입력 변경 후 재계산이 필요합니다.',BACKEND_ENV_MISSING:'Worker의 Supabase 환경변수를 설정해 주세요.',SERVICE_SECRET_MISSING:'Worker의 서버용 Secret이 설정되지 않았습니다.',MONTH_NOT_INITIALIZED:'정산월 설정이 아직 생성되지 않았습니다. [월별 기준] 또는 [계산 후 저장]으로 월을 먼저 생성하세요.',CALCULATION_FAILED:'서버 미리보기 계산에 실패했습니다. Worker 로그를 확인하세요.'};
+const payload=()=>state.data?.run?.payload||state.preview?.payload||null, locked=()=>state.data?.meta?.status==='confirmed',rev=()=>state.data?.meta?.input_revision??0;
+const unsavedPreview=()=>!state.data?.run&&!!state.preview?.payload;
+const qtyLocked=()=>!!state.data?.meta?.quantity_run_id,qtyPayload=()=>state.data?.quantity_run?.payload||payload();
+const name=id=>String(id||'').startsWith('heroes:')?'외부업체 용차':id==='company'?'회사 귀속':payload()?.drivers?.find(x=>String(x.driver_id)===String(id))?.name||(state.data?.drivers||[]).find(x=>String(x.pk_id)===String(id))?.person_name||'미지정';
+function toast(s){clearTimeout(toastTimer);$('#toast').textContent=s;$('#toast').hidden=false;toastTimer=setTimeout(()=>$('#toast').hidden=true,4500);}
+function error(e){const text=ERR[e.message]||e.message||String(e);$('#errorBanner').textContent=text;$('#errorBanner').hidden=false;toast(text);}
+function bounded(task,ms,code){let timer;return Promise.race([Promise.resolve(task),new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error(code)),ms);})]).finally(()=>clearTimeout(timer));}
+async function requestJson(target,options,ms,code){
+ const controller=new AbortController(), timer=setTimeout(()=>controller.abort(),ms);
+ try{
+  const r=await bounded(fetch(target,{...options,signal:controller.signal}),ms,code);
+  const j=await bounded(r.json().catch(()=>null),ms,code);
+  return {r,j};
+ }catch(e){if(e?.name==='AbortError'||e?.name==='TimeoutError')throw new Error(code);throw e;}
+ finally{clearTimeout(timer);}
+}
+async function api(path,body,retry=true){
+ const {data,error:e}=await bounded(supa.auth.getSession(),12000,'SESSION_TIMEOUT');
+ if(e||!data?.session?.access_token)throw new Error('LOGIN_REQUIRED');
+ const headers={apikey:cfg.supabaseKey,Authorization:`Bearer ${data.session.access_token}`,...(body===undefined?{}:{'Content-Type':'application/json'})};
+ const {r,j}=await requestJson(API+path,{method:body===undefined?'GET':'POST',headers,credentials:'omit',body:body===undefined?undefined:JSON.stringify(body),cache:'no-store'},path==='/access'?25000:65000,'PAYOUT_TIMEOUT');
+ if(r.status===401&&retry){const {error:refreshError}=await bounded(supa.auth.refreshSession(),12000,'SESSION_TIMEOUT');if(!refreshError)return api(path,body,false);}
+ if(r.status===401)throw new Error('LOGIN_REQUIRED');
+ if(!r.ok)throw new Error(j?.error||j?.message||`HTTP ${r.status}`);
+ if(j===null)throw new Error('PAYOUT_INVALID_RESPONSE');
+ return j;
+}
+async function busy(fn){if(state.busy)return;state.busy=true;$('#busyLine').hidden=false;$('#app').inert=true;$('#dialog').querySelectorAll('button,input,select,textarea').forEach(x=>{x.dataset.wasDisabled=x.disabled?'1':'0';x.disabled=true;});$('#errorBanner').hidden=true;
+ try{await fn();}catch(e){error(e);}finally{state.busy=false;$('#busyLine').hidden=true;$('#app').inert=false;$('#dialog').querySelectorAll('[data-was-disabled]').forEach(x=>{x.disabled=x.dataset.wasDisabled==='1';delete x.dataset.wasDisabled;});renderActions();}}
+async function load(){
+ const month=$('#month').value;
+ if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month))throw new Error('정산월을 선택하세요.');
+ let d=await api('/month?month='+encodeURIComponent(month));
+ if(!d.meta&&!d.run&&Number(d.raw_rows)>0){
+  await api('/command',{month,expected_revision:0,action:'init',data:{}});
+  d=await api('/month?month='+encodeURIComponent(month));
+ }
+ if(state.month!==month){qtySelected.clear();statementSelected.clear();}state.data=d;state.preview=null;state.previewError='';state.month=month;state.sourceChanged=!!(d.source_changed||d.engine_changed);state.page=0;
+ // Existing saved version always wins. Only the not-yet-saved draft is previewed.
+ if(!d.run){
+  try{
+   const preview=await api('/preview?month='+encodeURIComponent(month));
+   if(preview?.payload)state.preview=preview;
+   else state.previewError='DB의 원본 자료를 확인할 수 없습니다.';
+  }catch(e){state.previewError=e.message||'원본 데이터 미리보기에 실패했습니다.';}
+ }
+ render();
+}
+async function ensureMonth(){if(state.data?.meta)return;await api('/command',{month:state.month,expected_revision:0,action:'init',data:{}});await load();}
+async function command(action,data={}){await ensureMonth();await api('/command',{month:state.month,expected_revision:rev(),action,data});await load();toast('저장했습니다. 계산 후 저장을 눌러 정산본에 반영하세요.');}
+const monthActionIds=['openAssignment','openCosts','openMonthSettings','openHistory','checkSource','calculate','confirmQuantity','confirmMonth','addHeroes','exportMain','exportQty','previewQty','pngQty','pngQtyBatch','printStatement','previewStatement','pngStatement'];
+function resetUnloadedMonth(){
+ state.data=null;state.preview=null;state.previewError='';state.month='';state.driver='';state.page=0;qtySelected.clear();statementSelected.clear();$('#statementList').replaceChildren();$('#statementBatchCount').textContent='';$('#pngStatement').textContent='PNG 다운로드';
+ $('#savedStamp').textContent='정산월을 선택한 후 조회하세요.';$('#quantityStatus').textContent='수량 미조회';$('#quantityStatus').className='badge';$('#monthStatus').textContent='미조회';$('#monthStatus').className='badge';$('#driverCount').textContent='0';
+ for(const id of ['staleBanner','errorBanner','reviewBanner'])$('#'+id).hidden=true;
+ for(const id of ['metrics','mainBody','heroesSummary','companySummary','costSummary','qtyBody','qtyTotals','qtySummary','numberingSummary','paper','periodText'])$('#'+id).replaceChildren();
+ for(const id of ['qtyDriver','statementDriver','qtyCamp'])$('#'+id).replaceChildren();
+ for(const id of monthActionIds)$('#'+id).disabled=true;
+ $('#qtyLossPanel').hidden=true;$('#qtyLossContent').replaceChildren();$('#qtyDragonPanel').hidden=true;$('#qtyDragonContent').replaceChildren();closeQtyPreview();
+ $('#reload').disabled=!$('#month').value;
+}
+function renderActions(){
+ if(!state.data)return;
+ for(const id of monthActionIds)$('#'+id).disabled=false;
+ $('#calculate').disabled=locked();$('#addHeroes').disabled=locked()||qtyLocked();$('#openAssignment').disabled=locked()||qtyLocked();
+ $('#quantityStatus').textContent=qtyLocked()?'수량 확정 · v'+(state.data.quantity_run?.version??''):'수량 미확정';$('#quantityStatus').className='badge '+(qtyLocked()?'good':'warn');
+ $('#confirmQuantity').textContent=qtyLocked()?'수량 재개방':'수량 확정';
+ $('#confirmQuantity').disabled=locked()||(!qtyLocked()&&(state.sourceChanged||!state.data.run?.payload||state.data.run.input_revision!==rev()));
+
+ $('#confirmMonth').textContent=locked()?'정산 재개방':'정산 확정';
+ $('#confirmMonth').title=qtyLocked()&&!state.data.quantity_matches_current?'확정된 수량과 현재 정산이 다릅니다. 수량 재개방 후 다시 확정하세요.':!qtyLocked()?'수량을 먼저 확정하세요.':'';
+ // A preview is never a finalizable settlement. Confirm requires a saved revision.
+ $('#confirmMonth').disabled=!locked()&&(!qtyLocked()||!state.data.quantity_matches_current||state.sourceChanged||!state.data.run||!state.data.run.payload||state.data.run.payload.errors?.length>0||state.data.run.input_revision!==rev());
+ $('#checkSource').disabled=!state.data.run;
+ $('#exportMain').disabled=!payload()||state.sourceChanged;$('#exportQty').disabled=!qtyPayload()||(!qtyLocked()&&state.sourceChanged);updateQtyDownloadButtons();if(state.sourceChanged&&!locked()&&!qtyLocked()){for(const id of ['previewQty','pngQty','pngQtyBatch'])$('#'+id).disabled=true;}
+ // Printing a draft before a saved run could produce an unsigned payout document.
+ $('#previewStatement').disabled=!state.driver||statementImageDisabled();
+ $('#printStatement').disabled=!state.driver||!state.data.run||(!locked()&&state.sourceChanged);updateStatementButtons();
+}
+function render(){const d=state.data,p=payload(),t=p?.totals||{},run=d?.run;
+ $('#monthStatus').textContent=locked()?'확정됨':unsavedPreview()?'미저장 미리보기':p?'검토 중':'저장 전';$('#monthStatus').className='badge '+(locked()?'good':p?'warn':'');
+ $('#savedStamp').textContent=run?`v${run.version} · ${new Date(run.created_at).toLocaleString('ko-KR')} · 입력 r${run.input_revision}`:unsavedPreview()?`DB 원본 ${fmt(p.totals?.raw_rows||0)}행 조회 완료 · 미저장 미리보기 (확정되지 않은 계산값)`:'저장된 계산본은 없습니다.';
+ $('#staleBanner').hidden=!(unsavedPreview()||(run&&(run.input_revision!==rev()||state.sourceChanged)));
+ $('#staleBanner').textContent=unsavedPreview()?'선택한 정산월의 DB 원본을 서버에서 조회한 미저장 계산 미리보기입니다. 귀속·보험·고정비와 검토 항목을 확인한 후 [계산 후 저장]을 눌러 정산본을 생성하세요. 미리보기는 확정본이 아닙니다.':'현재 표는 이전 저장본입니다. 수정된 기준과 원본을 반영하려면 계산 후 저장을 눌러 주세요.';
+ if(state.previewError){$('#errorBanner').textContent=`원본 미리보기를 불러오지 못했습니다: ${ERR[state.previewError]||state.previewError}`;$('#errorBanner').hidden=false;}
+ else{$('#errorBanner').hidden=true;}
+ $('#driverCount').textContent=sortedMainDrivers(p?.drivers||[]).length;$('#periodText').textContent=p?`${p.period.from} ~ ${p.period.to}`:'';
+ $('#reviewBanner').hidden=!p?.errors?.length;$('#reviewSummary').textContent=`확정 전 확인할 항목 ${p?.errors?.length||0}건`;
+ $('#issues').innerHTML=(p?.errors||[]).map(x=>`<div class="issue"><span><b>${esc(x.driver_id?name(x.driver_id):'공통')}</b> ${esc(ISSUE[x.code]||x.code)} <small>${esc(x.code==='UNASSIGNED_AMOUNT'?fmt(x.detail)+'원':x.detail)}</small></span><button class="small" data-issue-driver="${esc(x.driver_id||'')}" data-issue-code="${esc(x.code)}" data-issue-detail="${esc(x.detail)}">설정</button></div>`).join('');
+ const metrics=[['원본 입금액',t.raw_gross,'부가세 포함 · 분실 차감 반영'],['기사 실지급액',sortedMainDrivers(p?.drivers||[]).reduce((a,x)=>a+combinedPay(x),0),'일반 정산 + 용차 · 지급 제외자 제외'],['고용·산재',Number(t.insurance||0)+Number(t.employer_insurance||0),'기사 + 회사 부담'],['고정비',t.fixed_cost,'해당 월 저장금액'],['예상 운영 잔액',t.operating_result,'용차·보험·고정비 반영']];
+ $('#metrics').innerHTML=metrics.map((x,i)=>`<div class="metric ${i===4?'emphasis':''}"><span>${x[0]}</span><b>${p?fmt(x[1]):'—'}<small>${x[2]}</small></b></div>`).join('');
+ renderMain();refreshStatementFilters();
+ refreshQtyFilters();
+ renderQty();renderStatement();renderActions();
+ renderHeroes();
+ $('#companySummary').innerHTML=p?summaryRows([['원본 수입 (VAT 제외)',t.raw_supply],['회사 직접 귀속 (VAT 제외)',t.company_supply],['외부 용차 수입',t.external_receipt],['외부 용차 지급',t.external_paid],['외부업체 지급',t.heroes_paid??0],['외부 용차 보험 (양쪽)',Number(t.external_insurance)+Number(t.external_employer)],['은행 이체 합계 (일반 + 용차)',sortedMainDrivers(p?.drivers||[]).reduce((a,x)=>a+combinedPay(x),0)]])+'<p class="note">세무상 영업이익이 아닌 운영 수지입니다. 미해결 항목이 있으면 확정할 수 없습니다.</p>':'<p class="note">저장본에서 수지를 표시합니다.</p>';
+ $('#costSummary').innerHTML=summaryRows((p?.costs||d?.meta?.costs||[]).map(c=>[c.description,c.amount]))||'<p class="note">등록된 비용이 없습니다.</p>';
+}
+function summaryRows(rows){return rows.map(x=>`<div class="costRow"><span>${esc(x[0])}</span><b>${fmt(x[1])}원</b></div>`).join('');}
+function excludedPayee(x){return false;} // No source-company names excluded.
+function combinedPay(x){return Number(x.bank_transfer||0)+Number(x.external_paid||0);}
+function payBreakdown(x){return '<strong>'+fmt(combinedPay(x))+'원</strong><div class="cellSub">정산 '+fmt(x.bank_transfer||0)+' + 용차 '+fmt(x.external_paid||0)+'</div>';}
+function sortedMainDrivers(rows){return rows.filter(x=>!excludedPayee(x)).sort((a,b)=>String(a.camp??'').localeCompare(String(b.camp??''),'ko-KR',{numeric:true})||String(a.name??'').localeCompare(String(b.name??''),'ko-KR')||String(a.primary_id??'').localeCompare(String(b.primary_id??''),'ko-KR'));}
+function sourceAccountIds(x){return [...new Set((x?.source_ids||[]).filter(Boolean).map(String))];}
+function renderSourceAccounts(x){const ids=sourceAccountIds(x),extra=ids.filter(id=>id!==x.primary_id);if(!extra.length)return '';return '<div class="cellSub" style="color:var(--blue);overflow-wrap:anywhere">반영 계정: '+esc(ids.join(', '))+(ids.includes(x.primary_id)?'':' (주계정 원본 없음)')+'</div>';}
+function qtyImageDisabled(id){return !qtyPayload()?.drivers?.some(x=>String(x.driver_id)===String(id))||(!qtyLocked()&&!locked()&&state.sourceChanged);}
+function statementImageDisabled(){return !state.data?.run||(!locked()&&state.sourceChanged);}
+function renderMain(){const p=payload(),q=$('#driverFilter').value.trim().toLowerCase(),list=sortedMainDrivers(p?.drivers||[]).filter(x=>[x.name,x.camp,x.primary_id,...sourceAccountIds(x)].join(' ').toLowerCase().includes(q));
+ $('#mainBody').innerHTML=list.length?list.map(x=>`<tr><td><button class="ghost small cellName" data-statement="${esc(x.driver_id)}">${esc(x.name)}</button><div class="cellSub">${esc(x.camp)} · ${esc(x.primary_id)}</div>${renderSourceAccounts(x)}</td><td class="num">${x.work_days}</td><td class="num">${fmt(x.delivery)}</td><td class="num">${fmt(x.return)}</td><td class="num">${fmt(Number(x.raw_gross||0)+Number(x.external_receipt||0))}</td><td class="num">${fmt(Number(x.gross||0)+Number(x.external_payroll||0))}</td><td class="num">${fmt(Number(x.insurance||0)+Number(x.external_insurance||0))}</td><td class="num">${payBreakdown(x)}</td><td class="num ${x.margin<0?'negative':''}">${fmt(x.margin)}</td><td class="num ${x.reference_difference?'negative':''}">${x.reference_difference==null?'—':fmt(x.reference_difference)}</td><td><button class="small" data-driver-settings="${esc(x.driver_id)}">기준</button> <div class="mainReportActions"><div><button class="small" data-qty-driver="${esc(x.driver_id)}">수량 상세</button> <button class="small" data-qty-png="${esc(x.driver_id)}" ${qtyImageDisabled(x.driver_id)?'disabled':''}>수량 이미지 확인</button> <button class="small" data-qty-download="${esc(x.driver_id)}" ${qtyImageDisabled(x.driver_id)?'disabled':''}>수량 PNG</button></div><div><button class="small" data-statement="${esc(x.driver_id)}">정산 상세</button> <button class="small" data-statement-preview="${esc(x.driver_id)}" ${statementImageDisabled()?'disabled':''}>정산 이미지 확인</button> <button class="small" data-statement-download="${esc(x.driver_id)}" ${statementImageDisabled()?'disabled':''}>정산 PNG</button></div><div><button class="small" data-split-driver="${esc(x.driver_id)}" ${(locked()||qtyLocked())?'disabled':''}>공동 정산</button></div></div></td></tr>`).join(''):`<tr><td colspan="11"><div class="empty"><b>${p?(p?.totals?.raw_rows&&p.drivers.length===0?'원본은 조회됐지만 정산 귀속 기사가 없습니다.':'검색 결과가 없습니다.'):state.previewError?'원본 데이터 조회 실패':'아직 저장된 정산본이 없습니다.'}</b>저장 전에는 DB 원본 미리보기를 표시합니다. 확인 후 <strong>계산 후 저장</strong>을 눌러 주세요.</div></td></tr>`;
+}
+// BEGIN DAILY QUANTITY HELPERS
+function qAdd(a,b){return Math.round(((Number(a)||0)+(Number(b)||0))*1e6)/1e6;}
+function qAggregate(rows,period){
+ const o={parcel:0,return:0,pay_delivery:0,pay_return:0,amount:0,raw_amount:0,days:new Set(),ids:new Set(),camps:new Set(),waves:new Set(),splitCounts:new Set(),classifies:new Set()};
+ for(const x of rows){
+  for(const k of ['parcel','return','pay_delivery','pay_return','amount','raw_amount'])o[k]=qAdd(o[k],x[k]);
+  if(x.date&&x.classify==='배송'&&(!period||(x.date>=period.from&&x.date<=period.to)))o.days.add(x.date);
+  if(x.source_id)o.ids.add(assignmentId(x.source_id));if(x.camp)o.camps.add(x.camp);
+  if(x.wave)o.waves.add(x.wave);if(x.classify)o.classifies.add(x.classify);
+  if(Number(x.split_count)>1)o.splitCounts.add(Number(x.split_count));
+ }return o;
+}
+function groupDailyDetails(rows,period){
+ const groups=new Map();
+ for(const x of rows){const driver_id=String(x.driver_id||''),date=x.date||'',key=JSON.stringify([driver_id,date]);if(!groups.has(key))groups.set(key,{key,driver_id,date,rows:[]});groups.get(key).rows.push(x);}
+ return [...groups.values()].map(g=>({...g,...qAggregate(g.rows,period)}));
+}
+function accountDayDetails(rows,source,period){
+ const id=assignmentId(source),days=new Map();if(!id)return [];
+ for(const x of rows){if(assignmentId(x.source_id)!==id||!x.date)continue;if(!days.has(x.date))days.set(x.date,[]);days.get(x.date).push(x);}
+ return [...days.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(([date,rows])=>({date,rows,...qAggregate(rows,period)}));
+}
+function calendarDates(period){
+ if(!period?.from||!period?.to)return [];
+ const start=new Date(period.from+'T00:00:00Z'),end=new Date(period.to+'T00:00:00Z');const days=Array(start.getUTCDay()).fill(null);
+ for(const d=new Date(start);d<=end;d.setUTCDate(d.getUTCDate()+1))days.push(d.toISOString().slice(0,10));
+ while(days.length%7)days.push(null);return days;
+}
+function calWave(waves){
+ const s=[...waves].map(x=>String(x).trim().toLowerCase()),night=s.some(x=>['야간','심야','2w','night'].includes(x)),day=s.some(x=>['주간','1w','day'].includes(x));
+ return day&&night?'mixed':night?'night':day?'day':'';
+}
+// END DAILY QUANTITY HELPERS
+// BEGIN QTY FILTERS
+function waveLabel(v){const s=String(v??'').trim().toLowerCase();return /^(주간|1w|w1|day|1)$/.test(s)?'주간':/^(야간|심야|2w|w2|night|2)$/.test(s)?'야간':s||'미지정';}
+function campLabel(v){return String(v??'').trim()||'미지정';}
+function filterDrivers(drivers,camp,wave,query=''){
+ const q=String(query).trim().toLowerCase();
+ return drivers.filter(x=>(!camp||campLabel(x.camp)===camp)&&(!wave||waveLabel(x.wave)===wave)&&(!q||[x.name,x.primary_id,...(x.source_ids||[])].join(' ').toLowerCase().includes(q)));
+}
+function safeFilename(v){return String(v??'미지정').replace(/[<>:"/\\|?*\u0000-\u001f]/g,'_').replace(/[. ]+$/,'')||'미지정';}
+function quantityFilename(month,driver){return [month.replace('-','_'),campLabel(driver.camp),waveLabel(driver.wave),driver.name,'수량'].map(safeFilename).join('_')+'.png';}
+function statementFilename(month,driver){return [month.replace('-','_'),campLabel(driver.camp),waveLabel(driver.wave),driver.name,'정산'].map(safeFilename).join('_')+'.png';}
+// END QTY FILTERS
+const qtySelected=new Set();
+let qtyMode='summary',qtyVisibleDrivers=[],qtyActiveId='';
+function qtyDrivers(ignoreQuery=false){return filterDrivers(sortedMainDrivers(qtyPayload()?.drivers||[]),$('#qtyCamp').value,$('#qtyWave').value,ignoreQuery?'':$('#qtyFilter').value);}
+function refreshQtyFilters(){
+ const c=$('#qtyCamp'),old=c.value,drivers=sortedMainDrivers(qtyPayload()?.drivers||[]);
+ c.innerHTML='<option value="">전체 캠프</option>'+[...new Set(drivers.map(x=>campLabel(x.camp)))].map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
+ c.value=[...c.options].some(o=>o.value===old)?old:'';
+ const w=$('#qtyWave'),prior=w.value,waves=[...new Set(drivers.map(x=>waveLabel(x.wave)))];w.innerHTML='<option value="">전체 근무</option>'+[...new Set(['주간','야간',...waves])].map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');w.value=[...w.options].some(o=>o.value===prior)?prior:'';
+ refreshQtyDriver();
+}
+function refreshQtyDriver(){
+ const el=$('#qtyDriver'),prior=el.value||'all';
+ el.innerHTML='<option value="all">전체 기사</option><option value="company">회사 귀속</option><option value="unmatched">미귀속</option><option value="heroes">외부업체 용차</option>'+qtyDrivers(true).map(x=>'<option value="'+esc(x.driver_id)+'">'+esc(x.name)+' / '+esc(x.camp)+'</option>').join('');
+ el.value=[...el.options].some(o=>o.value===prior)?prior:'all';
+}
+function qtyContext(){
+ const id=$('#qtyDriver').value||'all',list=qtyDrivers().filter(x=>id==='all'||String(x.driver_id)===id);
+ const special=['company','unmatched','heroes'].includes(id);
+ return {list,special,active:special?id:list.length===1?String(list[0].driver_id):'',mode:special||list.length===1?'detail':'summary'};
+}
+function isQtyIndividual(){const c=qtyContext();return !c.special&&c.list.length===1;}
+function qtyRows(){const c=qtyContext(),id=c.active,ids=new Set(c.list.map(x=>String(x.driver_id)));return (qtyPayload()?.details||[]).filter(x=>c.special?(id==='unmatched'?!x.driver_id:id==='heroes'?String(x.driver_id||'').startsWith('heroes:'):String(x.driver_id)===id):ids.has(String(x.driver_id)));}
+function dailyQtyRows(ignoreSearch=false){
+ const rows=groupDailyDetails(qtyRows(),qtyPayload()?.period),order=new Map(sortedMainDrivers(qtyPayload()?.drivers||[]).map((x,i)=>[String(x.driver_id),i]));
+ return rows.sort((a,b)=>(order.get(a.driver_id)??99999)-(order.get(b.driver_id)??99999)||name(a.driver_id).localeCompare(name(b.driver_id),'ko')||a.driver_id.localeCompare(b.driver_id)||(a.date||'9999').localeCompare(b.date||'9999'));
+}
+function updateQtyDownloadButtons(){
+ const c=qtyContext(),single=!c.special&&c.list.length===1,summary=c.mode==='summary';
+ for(const id of ['previewQty','pngQty']){$('#'+id).hidden=!single;$('#'+id).disabled=!qtyPayload()||!single||(!qtyLocked()&&state.sourceChanged);}
+ $('#pngQtyBatch').hidden=!summary;const n=c.list.filter(x=>qtySelected.has(String(x.driver_id))).length;
+ $('#pngQtyBatch').disabled=!qtyPayload()||!n||(!qtyLocked()&&state.sourceChanged);$('#pngQtyBatch').textContent='선택 기사 PNG 일괄 다운로드 · '+n+'명';
+}
+let qtyGroups=[];
+function qtyStatus(g){
+ const p=qtyPayload()?.period,labels=[g.days.size?'배송기록':g.date&&p&&(g.date<p.from||g.date>p.to)?'기간 외':'기타 정산'];
+ if(g.splitCounts.size)labels.push(...[...g.splitCounts].map(n=>'공동 1/'+n));
+ if(g.classifies.has('분실파손'))labels.push('분실파손');return labels.join(' · ');
+}
+function qtyCellHtml(g){return '<td><b>'+esc(g.date||'일자 미상')+'</b></td><td>'+esc(name(g.driver_id))+'</td><td class="qtyIds">'+esc([...g.ids].join(', '))+'</td><td class="num">'+fmt(g.parcel)+'</td><td class="num">'+fmt(g.return)+'</td><td class="num">'+fmt(g.pay_delivery)+'</td><td class="num">'+fmt(g.pay_return)+'</td><td class="num"><b>'+fmt(qAdd(g.pay_delivery,g.pay_return))+'</b></td><td>'+esc(qtyStatus(g))+'</td>';}
+function qtyTotalHtml(rows,actions){const s=qAggregate(rows.flatMap(g=>g.rows),qtyPayload()?.period);return '<tr><td colspan="3">합계</td><td class="num">'+fmt(s.parcel)+'</td><td class="num">'+fmt(s.return)+'</td><td class="num">'+fmt(s.pay_delivery)+'</td><td class="num">'+fmt(s.pay_return)+'</td><td class="num">'+fmt(qAdd(s.pay_delivery,s.pay_return))+'</td><td></td>'+(actions?'<td></td>':'')+'</tr>';}
+function renderQtyDetail(){
+ qtyGroups=dailyQtyRows();const rows=qtyGroups,pages=Math.max(1,Math.ceil(rows.length/100));state.page=Math.min(state.page,pages-1);const offset=state.page*100;
+ $('#qtyBody').innerHTML=rows.slice(offset,offset+100).map((g,i)=>{
+  const ids=[...g.ids],idx=offset+i,actions=ids.map(id=>'<button class="small" data-qty-group="'+idx+'" data-qty-source="'+esc(id)+'" '+(!g.date||(locked()||qtyLocked())?'disabled':'')+'>'+esc(ids.length===1?'귀속 / 공동 정산':id+' 변경')+'</button>').join('');
+  return '<tr class="'+(idx===0||rows[idx-1]?.driver_id!==g.driver_id?'qtyGroupStart':'')+'">'+qtyCellHtml(g)+'<td><div class="qtyActions">'+actions+'<button class="small" data-qty-detail="'+idx+'">원본 상세</button></div></td></tr>';
+ }).join('')||'<tr><td colspan="10" class="empty">해당 기사 또는 날짜의 정산 데이터가 없습니다.</td></tr>';
+ const sum=qAggregate(rows.flatMap(g=>g.rows),qtyPayload()?.period),individual=isQtyIndividual();
+ $('#qtySummary').innerHTML=(qtyLocked()?'<span>수량 확정본 <b>v'+esc(state.data.quantity_run?.version)+'</b></span>':'')+'<span>'+(individual?'배송 원본 출근일':'기사별 배송일 합계')+'<b>'+fmt(individual?sum.days.size:rows.filter(g=>g.days.size).length)+'일</b></span><span>지급 배송<b>'+fmt(sum.pay_delivery)+'</b></span><span>지급 반품<b>'+fmt(sum.pay_return)+'</b></span><span>지급 합계<b>'+fmt(qAdd(sum.pay_delivery,sum.pay_return))+'</b></span>'+(individual?'<button class="small" data-open-qty-calendar>공동 정산 달력</button>':'<span>기사를 선택하면 월간 수량표를 PNG로 저장할 수 있습니다.</span>');
+ $('#qtyTotals').innerHTML=rows.length?qtyTotalHtml(rows,true):'';
+ $('#qtyCount').textContent=fmt(rows.length)+' 기사·일자 / 100개씩';$('#qtyPage').textContent=(state.page+1)+' / '+pages;$('#qtyPrev').disabled=!state.page;$('#qtyNext').disabled=state.page>=pages-1;updateQtyDownloadButtons();
+ const id=qtyContext().active,numbering=(qtyPayload()?.numbering||[]).filter(x=>id==='all'||!id||String(x.driver_id)===id);
+ $('#numberingSummary').innerHTML='<p class="note">'+fmt(numbering.length)+'건 · 요청 수량 '+fmt(numbering.reduce((a,x)=>a+Number(x.quantity||0),0))+'개. 이 수량은 정산에 더하지 않습니다.</p>';
+}
+function renderDragonQty(c){
+ const panel=$('#qtyDragonPanel'),content=$('#qtyDragonContent'),p=qtyPayload(),ids=new Set(c.list.map(d=>String(d.driver_id)));
+ const rows=c.special?[]:(p?.dragon_statements||[]).filter(d=>ids.has(String(d.driver_id))).flatMap(d=>(d.items||[]).map(x=>({...x,name:d.name}))).sort((a,b)=>String(a.date).localeCompare(String(b.date))||String(a.name).localeCompare(String(b.name),'ko'));
+ panel.hidden=!rows.length;
+ content.innerHTML=rows.length?'<table><thead><tr>'+['일자','기사','캠프 / 라우트','원본 ID','원본 배송','원본 반품','지급 배송','지급 반품','지급 수량','구분'].map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr>'+[r.date,r.name,(r.camp||'')+' / '+(r.route||''),r.source_id||'—',r.raw_parcel??'—',r.raw_return??'—',r.parcel??'—',r.return_count??'—',r.quantity??'—',r.split_mode==='allocated'?'반띵 · 배분완료':r.split_mode==='half'?'반띵 1/2':'용차'].map((v,i)=>'<td'+(i>=4&&i<=8?' class="num"':'')+'>'+esc(typeof v==='number'?fmt(v):v)+'</td>').join('')+'</tr>').join('')+'</tbody><tfoot><tr><td colspan="8">용차 지급 수량 합계</td><td class="num">'+fmt(rows.reduce((a,r)=>qAdd(a,r.quantity),0))+'</td><td></td></tr></tfoot></table>':'';
+}
+function renderQty(){
+ renderQtyLoss();
+ renderDragonQty(qtyContext());
+ const c=qtyContext();qtyMode=c.mode;qtyVisibleDrivers=c.list;qtyActiveId=c.active;
+ const allowed=new Set(c.list.map(x=>String(x.driver_id)));for(const id of qtySelected)if(!allowed.has(id))qtySelected.delete(id);
+ if(c.mode==='detail'){
+  $('#qtyHead').innerHTML='<tr><th>출근일자 / 배송일</th><th>정산 기사</th><th>원본 ID</th><th class="num">원본 배송</th><th class="num">원본 반품</th><th class="num">지급 배송</th><th class="num">지급 반품</th><th class="num">지급 합계</th><th>구분</th><th>관리</th></tr>';
+  $('#qtyPrev').hidden=false;$('#qtyNext').hidden=false;$('#qtyPage').hidden=false;renderQtyDetail();return;
+ }
+ const list=c.list,all=qtyRows(),p=qtyPayload(),groups=new Map();
+ for(const row of all){const id=String(row.driver_id);if(!groups.has(id))groups.set(id,[]);groups.get(id).push(row);}
+ const totals={work:0,delivery:0,returns:0,total:0};
+ $('#qtyHead').innerHTML='<tr><th class="qtyCheck"><input id="qtyCheckAll" type="checkbox" aria-label="조회 기사 전체 선택"></th><th>기사명 / ID</th><th>캠프</th><th>주야간</th><th class="num">출근일수</th><th class="num">배송</th><th class="num">반품</th><th class="num">총 수량</th><th>관리</th></tr>';
+ $('#qtyBody').innerHTML=list.map(x=>{
+  const id=String(x.driver_id),r=quantityReportData(groups.get(id)||[],p.period);totals.work+=r.workDays;for(const k of ['delivery','returns','total'])totals[k]=qAdd(totals[k],r[k]);
+  return '<tr><td class="qtyCheck"><input type="checkbox" data-qty-check="'+esc(id)+'" aria-label="'+esc(x.name)+' 선택" '+(qtySelected.has(id)?'checked':'')+'></td><td><button class="ghost small qtySummaryName" data-qty-driver="'+esc(id)+'">'+esc(x.name)+'</button><div class="cellSub">'+esc(x.primary_id)+'</div></td><td>'+esc(campLabel(x.camp))+'</td><td>'+esc(waveLabel(x.wave))+'</td>'+[r.workDays,r.delivery,r.returns,r.total].map(v=>'<td class="num">'+fmt(v)+'</td>').join('')+'<td><button class="small" data-qty-driver="'+esc(id)+'">일자별 상세</button> <button class="small" data-qty-png="'+esc(id)+'" '+(qtyImageDisabled(id)?'disabled':'')+'>이미지 확인</button> <button class="small" data-qty-download="'+esc(id)+'" '+(qtyImageDisabled(id)?'disabled':'')+'>PNG 다운로드</button> <button class="small" data-split-driver="'+esc(id)+'" '+((locked()||qtyLocked())?'disabled':'')+'>공동 정산</button></td></tr>';
+ }).join('')||'<tr><td colspan="9" class="empty">검색 조건에 해당하는 기사가 없습니다.</td></tr>';
+ $('#qtyTotals').innerHTML=list.length?'<tr><td colspan="4">합계 · '+list.length+'명</td>'+[totals.work,totals.delivery,totals.returns,totals.total].map(v=>'<td class="num">'+fmt(v)+'</td>').join('')+'<td></td></tr>':'';
+ $('#qtySummary').innerHTML=(qtyLocked()?'<span>수량 확정본 <b>v'+esc(state.data.quantity_run?.version)+'</b></span>':'')+'<span>조회 기사<b>'+list.length+'명</b></span><span>출근일수 합계<b>'+fmt(totals.work)+'일</b></span><span>배송<b>'+fmt(totals.delivery)+'</b></span><span>반품<b>'+fmt(totals.returns)+'</b></span><span>총 수량<b>'+fmt(totals.total)+'</b></span><span class="qtySelection">체크한 기사별 PNG를 순서대로 다운로드합니다.</span>';
+ $('#qtyCount').textContent=list.length+'명 · 월간 요약';$('#qtyPrev').hidden=true;$('#qtyNext').hidden=true;$('#qtyPage').hidden=true;
+ const check=$('#qtyCheckAll');check.checked=list.length>0&&list.every(x=>qtySelected.has(String(x.driver_id)));check.indeterminate=!check.checked&&list.some(x=>qtySelected.has(String(x.driver_id)));check.disabled=!list.length;
+ $('#numberingSummary').innerHTML='<p class="note">기사별 상세 조회에서 확인할 수 있습니다.</p>';updateQtyDownloadButtons();
+}
+function openQtyDetails(g){if(!g)return;openDialog(name(g.driver_id)+' · '+(g.date||'일자 미상')+' 원본 상세','<p class="note">해당 일자에 귀속된 정산 행입니다. 공동 정산은 배분 수량으로 표시합니다.</p><div class="tableWrap"><table><thead><tr><th>구분</th><th>ID</th><th>캠프 / 라우트</th><th>근무</th><th class="num">배송</th><th class="num">반품</th></tr></thead><tbody>'+g.rows.map(x=>'<tr><td>'+esc(x.classify)+'</td><td>'+esc(x.source_id)+'</td><td>'+esc(x.camp)+' / '+esc(x.route)+'</td><td>'+esc(x.wave)+'</td><td class="num">'+fmt(x.pay_delivery)+'</td><td class="num">'+fmt(x.pay_return)+'</td></tr>').join('')+'</tbody></table></div>');}
+function openDriverCalendar(id){if(qtyLocked())return toast('수량 재개방 후 공동 정산을 수정하세요.');const x=qtyPayload()?.drivers?.find(d=>String(d.driver_id)===String(id));if(!x)return;const ids=[...new Set((qtyPayload()?.details||[]).filter(r=>String(r.driver_id)===String(id)).map(r=>assignmentId(r.source_id)).filter(Boolean))];openAssignment({source_id:ids.includes(x.primary_id)?x.primary_id:ids[0]||x.primary_id,driver_id:x.driver_id,target:'split',sourceOptions:ids});}
+// BEGIN QUANTITY REPORT
+function reportCounts(rows){
+ const s={delivery:0,normal:0,manual:0,retro:0,returns:0,total:0};
+ for(const x of rows){if(x.is_loss||x.classify==='분실파손')continue;s.delivery=qAdd(s.delivery,x.pay_delivery);const k=x.classify==='수기반영'?'manual':x.classify==='반품(전월소급)'?'retro':'normal';s[k]=qAdd(s[k],x.pay_return);}
+ s.returns=qAdd(qAdd(s.normal,s.manual),s.retro);s.total=qAdd(s.delivery,s.returns);return s;
+}
+// Older saved snapshots have the freshbag category amount, but not a separate per-row field.
+// Only display the legacy daily amounts if their sum reconciles to the saved driver payout.
+function freshbagReport(rows,expected){
+ const candidates=new Map();let total=0;
+ for(const x of rows){
+  if(x.is_loss||x.classify==='분실파손')continue;
+  const v=x.freshbag_amount!=null?Number(x.freshbag_amount):x.classify==='재사용포장재 회수 인센티브'?Number(x.amount||0):0;
+  if(!Number.isFinite(v))return {byRow:new Map(),total:Number.isFinite(Number(expected))?Number(expected):null,verified:false};
+  candidates.set(x,v);total=qAdd(total,v);
+ }
+ const hasExpected=expected!=null&&Number.isFinite(Number(expected)),verified=hasExpected?Math.abs(total-Number(expected))<0.000001:rows.every(x=>x.freshbag_amount!=null||x.classify!=='재사용포장재 회수 인센티브');
+ return {byRow:verified?candidates:new Map(),total:hasExpected?Number(expected):verified?total:null,verified};
+}
+function quantityReportData(rows,period,expectedFresh,expectedLoss){
+ const routes=new Map(),days=new Map(),attendance=new Set(),losses=[],fresh=freshbagReport(rows,expectedFresh);
+ for(const x of rows){
+  if(x.is_loss||x.classify==='분실파손'){const m=x.loss_metadata;losses.push({date:x.date||'',type:m?.type||'',detail:m?.detail||'',product:m?.product||'',count:m?.count??null,deduction:x.amount!=null&&x.amount!==''&&Number.isFinite(Number(x.amount))?-Number(x.amount):null,missing:!m});continue;}
+  if(x.classify==='배송'&&x.date&&x.date>=period.from&&x.date<=period.to)attendance.add(x.date);
+  const qty=!!(Number(x.pay_delivery)||Number(x.pay_return)),freshValue=fresh.byRow.get(x)||0;
+  if(!qty&&!freshValue)continue;
+  if(qty){const camp=x.camp||'미지정',wave=x.wave||'미지정',route=x.route||'미지정',key=JSON.stringify([camp,wave,route]);
+   if(!routes.has(key))routes.set(key,{camp,wave,route,rows:[]});routes.get(key).rows.push(x);}
+
+  const date=x.date||'';if(!days.has(date))days.set(date,{date,rows:[]});days.get(date).rows.push(x);
+ }
+ const lossSum=losses.reduce((a,x)=>qAdd(a,x.deduction??0),0),lossComplete=losses.every(x=>x.deduction!=null),hasExpectedLoss=expectedLoss!=null&&Number.isFinite(Number(expectedLoss));
+ const lossTotal=hasExpectedLoss?Number(expectedLoss):lossComplete?lossSum:null,lossVerified=lossComplete&&(!hasExpectedLoss||Math.abs(lossSum-lossTotal)<0.000001);
+ return {...reportCounts(rows),lossTotal,lossVerified,freshbag:fresh.total,freshVerified:fresh.verified,workDays:attendance.size,routes:[...routes.values()].map(g=>({camp:g.camp,wave:g.wave,route:g.route,...reportCounts(g.rows)})).sort((a,b)=>[a.camp,a.wave,a.route].join('/').localeCompare([b.camp,b.wave,b.route].join('/'),'ko',{numeric:true})),days:[...days.values()].map(g=>({date:g.date,...reportCounts(g.rows),freshbag:fresh.verified?g.rows.reduce((a,x)=>qAdd(a,fresh.byRow.get(x)||0),0):null,split:g.rows.some(x=>Number(x.split_count)>1)})).sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999')),losses:losses.sort((a,b)=>(a.date||'9999').localeCompare(b.date||'9999'))};
+}
+function quantityLossTable(r){
+ const n=v=>'<td class="num">'+fmt(v)+'</td>',tr=a=>'<tr>'+a+'</tr>',td=v=>'<td>'+esc(v)+'</td>',table=(heads,body,foot='',widths=[])=>'<table>'+(widths.length?'<colgroup>'+widths.map(v=>'<col style="width:'+v+'%">').join('')+'</colgroup>':'')+'<thead><tr>'+heads.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody>'+(foot?'<tfoot>'+foot+'</tfoot>':'')+'</table>';
+ const lossCell=v=>'<td class="qrLoss">'+esc(v==null?'—':fmt(v)+'원')+'</td>';
+ const lossCount=r.losses.every(x=>x.count!=null)?r.losses.reduce((a,x)=>qAdd(a,x.count),0):null;
+ return table(['날짜','유형','상세','상품명','수량','차감액'],r.losses.map(x=>tr(td(x.date||'—')+td(x.type||'—')+td(x.missing?'상세 원본 확인 필요':x.detail||'—')+td(x.product||'—')+(x.count==null?td('—'):n(x.count))+lossCell(x.deduction))).join('')||'<tr><td colspan="6" class="qrEmpty">분실·파손 내역 없음</td></tr>',r.losses.length||r.lossTotal?tr('<td colspan="4">합계</td>'+(lossCount==null?td('—'):n(lossCount))+lossCell(r.lossTotal)):'',[18,12,19,27,8,16]);
+}
+function reportHtml(r,m){
+ const n=v=>'<td class="num">'+fmt(v)+'</td>',nums=a=>a.map(n).join(''),tr=a=>'<tr>'+a+'</tr>',td=v=>'<td>'+esc(v)+'</td>',table=(heads,body,foot='',widths=[])=>'<table>'+(widths.length?'<colgroup>'+widths.map(v=>'<col style="width:'+v+'%">').join('')+'</colgroup>':'')+'<thead><tr>'+heads.map(v=>'<th>'+esc(v)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody>'+(foot?'<tfoot>'+foot+'</tfoot>':'')+'</table>';
+ const routes=table(['캠프','주/야','라우트','배송','반품','합계'],r.routes.map(x=>tr(td(x.camp)+td(x.wave)+td(x.route)+nums([x.delivery,x.returns,x.total]))).join('')||'<tr><td colspan="6" class="qrEmpty">내역 없음</td></tr>',tr('<td colspan="3">합계</td>'+nums([r.delivery,r.returns,r.total])),[17,13,16,18,18,18]);
+ const freshText=v=>v==null?'—':fmt(v)+'원',freshCell=v=>'<td class="qrFresh">'+esc(freshText(v))+'</td>';
+ const days=table(['배송일자','배송','반품','수기','소급','반품 합산','총 수량','프레시백'],r.days.map(x=>tr(td((x.date||'일자 미상')+(x.split?' · 분할':''))+nums([x.delivery,x.normal,x.manual,x.retro,x.returns,x.total])+freshCell(x.freshbag))).join('')||'<tr><td colspan="8" class="qrEmpty">내역 없음</td></tr>',tr(td('합계')+nums([r.delivery,r.normal,r.manual,r.retro,r.returns,r.total])+freshCell(r.freshbag)),[22,11,10,8,8,12,13,16]);
+ const losses=quantityLossTable(r);
+ return '<div class="qrHead"><div class="qrBrand"><img src="/logo.png" alt="TO:NEST 로고"><span class="qrWord">TO:NEST</span></div><div><h2>기사별 수량 확인 · '+esc(m.name)+'</h2><p>'+esc(m.month)+' 정산월 · '+esc(m.period.from)+' ~ '+esc(m.period.to)+'</p><p>'+esc(m.ids)+' · '+esc(m.status)+'</p></div></div><div class="qrStats">'+[['출근일수',r.workDays+'일'],['배송 합계',fmt(r.delivery)],['반품 합계',fmt(r.returns)],['총 수량',fmt(r.total)],['프레시백 합계',freshText(r.freshbag)]].map((x,i)=>'<div class="qrStat '+(i===4?'fresh':'')+'"><small>'+x[0]+'</small><b>'+x[1]+'</b></div>').join('')+'</div><div class="qrColumns"><div class="qrLeft"><section class="qrSection"><h3>라우트별 전체 수량</h3>'+routes+'</section><section class="qrSection loss"><h3>분실 · 파손</h3>'+losses+'</section></div><section class="qrSection"><h3>일자별 수량</h3>'+days+'</section></div><p class="qrNote">정산 지급 수량 기준 · 수기 및 소급 반품 별도 표기 · 공동 정산은 배분 수량으로 표시 · 프레시백은 회수 인센티브 지급액'+(!r.freshVerified&&r.freshbag!=null?' · 일자별 프레시백 합계 불일치: 원본 확인 필요':'')+(!r.lossVerified?' · 분실·파손 상세와 차감 합계 확인 필요':'')+'</p>';
+}
+// END QUANTITY REPORT
+function renderQtyLoss(){
+ const panel=$('#qtyLossPanel'),content=$('#qtyLossContent'),p=qtyPayload(),c=qtyContext(),driver=!c.special&&c.list.length===1?c.list[0]:null;
+ panel.hidden=!p||!driver;content.replaceChildren();$('#qtyLossLabel').textContent='';
+ if(panel.hidden)return;
+ const rows=(p.details||[]).filter(x=>String(x.driver_id)===String(driver.driver_id)),r=quantityReportData(rows,p.period,driver.freshbag_amount,driver.loss);
+ $('#qtyLossLabel').textContent=driver.name+' · '+fmt(r.losses.length)+'건'+(qtyLocked()?' · 수량 확정본':'');
+ content.innerHTML=quantityLossTable(r)+(r.lossVerified?'':'<p class="lossWarning">분실·파손 상세와 차감 합계 확인이 필요합니다.</p>');
+}
+
+
+// BEGIN BRAND ALIGN
+function alphaBounds(rgba,width,height){
+ let x0=width,y0=height,x1=-1,y1=-1;
+ for(let y=0;y<height;y++)for(let x=0;x<width;x++)if(rgba[(y*width+x)*4+3]>12){x0=Math.min(x0,x);y0=Math.min(y0,y);x1=Math.max(x1,x);y1=Math.max(y1,y);}
+ return x1<0?null:{x:x0,y:y0,w:x1-x0+1,h:y1-y0+1};
+}
+function fitVisible(bounds,maxW,maxH){const ratio=Math.min(maxW/bounds.w,maxH/bounds.h);return {w:bounds.w*ratio,h:bounds.h*ratio};}
+// END BRAND ALIGN
+let brandWordImage;
+async function quantityBrandImage(){
+ if(brandWordImage)return brandWordImage;
+ await document.fonts.ready;
+ const icon=new Image();icon.src='/logo.png';await icon.decode();
+ const mb={x:0,y:0,w:icon.naturalWidth,h:icon.naturalHeight};if(!mb.w||!mb.h)throw new Error('TO:NEST 로고 이미지 로드 실패');
+ const text=document.createElement('canvas'),ctx=text.getContext('2d');ctx.font='288px sans-serif';text.width=Math.ceil(ctx.measureText('TO:NEST').width)+120;text.height=540;
+ ctx.font='288px sans-serif';ctx.fillStyle='#16a7a4';ctx.textBaseline='alphabetic';ctx.fillText('TO:NEST',60,375);
+ const tb=alphaBounds(ctx.getImageData(0,0,text.width,text.height).data,text.width,text.height);if(!tb)throw new Error('브랜드 글씨 렌더링 실패');
+ const m=fitVisible(mb,318,318),t=fitVisible(tb,1500,216),gap=72,c=document.createElement('canvas');c.width=Math.ceil(m.w+gap+t.w+24);c.height=348;const cc=c.getContext('2d');cc.imageSmoothingQuality='high';
+ cc.drawImage(icon,mb.x,mb.y,mb.w,mb.h,12,(348-m.h)/2,m.w,m.h);
+ cc.drawImage(text,tb.x,tb.y,tb.w,tb.h,12+m.w+gap,(348-t.h)/2+18,t.w,t.h);
+ brandWordImage={src:c.toDataURL('image/png'),width:c.width/6};return brandWordImage;
+}
+async function quantityPngFile(id){
+ if(state.sourceChanged&&!locked()&&!qtyLocked())throw new Error('원본이 변경되었습니다. 계산 후 저장을 먼저 실행하세요.');
+ const p=qtyPayload(),driver=p?.drivers?.find(x=>String(x.driver_id)===String(id));if(!driver)throw new Error('기사를 먼저 선택하세요.');
+ const rows=(p.details||[]).filter(x=>String(x.driver_id)===String(id));if(!rows.length)throw new Error(driver.name+' 수량 내역이 없습니다.');
+ if(!window.html2canvas)throw new Error('PNG 모듈 로드 실패');
+ const node=document.createElement('div');node.className='qrReport';node.style.cssText='position:fixed;left:-12000px;top:0;width:1260px;z-index:-1';
+ node.innerHTML=reportHtml(quantityReportData(rows,p.period,driver.freshbag_amount,driver.loss),{name:driver.name,month:state.month,period:p.period,ids:[...new Set(rows.map(x=>assignmentId(x.source_id)).filter(Boolean))].join(', '),status:qtyLocked()?'수량 확정본':locked()?'확정본':state.data?.run?'저장본 · 미확정':'미저장 미리보기'});
+ document.body.appendChild(node);try{
+  const logo=await quantityBrandImage(),brand=document.createElement('img');brand.src=logo.src;brand.alt='TO:NEST 로고 TO:NEST';brand.className='qrCombined';brand.style.cssText='width:'+logo.width+'px;height:58px;display:block';node.querySelector('.qrBrand').replaceChildren(brand);
+  await Promise.all([...node.querySelectorAll('img')].map(img=>img.decode()));const canvas=await html2canvas(node,{backgroundColor:'#ffffff',scale:2,useCORS:true,width:node.scrollWidth,height:node.scrollHeight,windowWidth:1340});const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));if(!blob)throw new Error('PNG 생성 실패');return {name:quantityFilename(state.month,driver),blob};
+ }finally{node.remove();}
+}
+// BEGIN QTY PREVIEW
+let qtyPreviewFile=null,qtyPreviewUrl='';
+function clearQtyPreview(){
+ if(qtyPreviewUrl)URL.revokeObjectURL(qtyPreviewUrl);
+ qtyPreviewUrl='';qtyPreviewFile=null;
+ $('#qtyPreviewImage').removeAttribute('src');$('#qtyPreviewFilename').textContent='';$('#qtyPreviewDownload').disabled=true;
+}
+function closeQtyPreview(){if($('#qtyPreviewDialog').open)$('#qtyPreviewDialog').close();clearQtyPreview();}
+async function showReportPreview(f,title){
+ clearQtyPreview();qtyPreviewFile=f;qtyPreviewUrl=URL.createObjectURL(f.blob);
+ $('#qtyPreviewTitle').textContent=title;$('#qtyPreviewImage').alt=title;
+ $('#qtyPreviewImage').src=qtyPreviewUrl;$('#qtyPreviewFilename').textContent=f.name;
+ $('#qtyPreviewDownload').disabled=false;
+ if(!$('#qtyPreviewDialog').open)$('#qtyPreviewDialog').showModal();
+}
+async function pngQuantity(id=qtyContext().active){await showReportPreview(await quantityPngFile(id),'수량표 이미지 확인');}
+async function previewStatement(id=state.driver){const x=payload()?.drivers.find(r=>String(r.driver_id)===String(id));await showReportPreview(await statementPngFile(id,!!x&&!hasNormal(x)&&!!dragonFor(id)),'정산서 이미지 확인');}
+async function previewDragon(id){await showReportPreview(await statementPngFile(id,true),'용차 정산서 이미지 확인');}
+async function downloadQuantity(id=qtyContext().active){const f=await quantityPngFile(id);download(f.blob,f.name);}
+async function downloadStatement(id=state.driver){const x=payload()?.drivers.find(r=>String(r.driver_id)===String(id));if(!x||excludedPayee(x))throw Error('지급 대상 기사 선택 필요');const types=hasNormal(x)||!dragonFor(id)?[false]:[];if(dragonFor(id))types.push(true);if(!dragonFor(id)&&Number(x.external_paid))throw Error('용차 상세 저장본이 없습니다. 원본 변경 여부를 확인하세요.');for(const type of types){const f=await statementPngFile(id,type);download(f.blob,f.name);if(types.length>1)await new Promise(r=>setTimeout(r,350));}}
+function downloadQtyPreview(){if(qtyPreviewFile)download(qtyPreviewFile.blob,qtyPreviewFile.name);}
+// END QTY PREVIEW
+$('#qtyPreviewClose').onclick=closeQtyPreview;$('#qtyPreviewCancel').onclick=closeQtyPreview;
+$('#qtyPreviewDialog').addEventListener('close',clearQtyPreview);$('#qtyPreviewDownload').onclick=downloadQtyPreview;
+// BEGIN QTY BATCH
+async function pngQuantityBatch(){
+ const list=qtyContext().list.filter(x=>qtySelected.has(String(x.driver_id)));if(!list.length)return toast('다운로드할 기사를 선택하세요.');
+ const used=new Set(),failed=[];let count=0;
+ try{
+  for(let index=0;index<list.length;index++){
+   const x=list[index];$('#pngQtyBatch').textContent='PNG 다운로드 '+(index+1)+' / '+list.length;
+   try{
+    const f=await quantityPngFile(x.driver_id);if(used.has(f.name))f.name=f.name.replace(/\.png$/,'_'+safeFilename(x.primary_id)+'.png');
+    used.add(f.name);download(f.blob,f.name);count++;
+    if(index+1<list.length)await new Promise(resolve=>setTimeout(resolve,350));
+   }catch(e){failed.push(x.name);}
+  }
+  toast(count+'명 PNG 다운로드 요청'+(failed.length?' · 생성 실패: '+failed.join(', '):' 완료')+(count>1?' · 브라우저에서 여러 파일 다운로드를 허용하세요.':''));
+ }finally{updateQtyDownloadButtons();}
+}
+// END QTY BATCH
+const statementSelected=new Set();
+function statementDrivers(){return filterDrivers(sortedMainDrivers(payload()?.drivers||[]),$('#statementCamp').value,$('#statementWave').value,$('#statementSearch').value);}
+function refreshStatementFilters(){
+ const rows=payload()?.drivers||[];
+ for(const [id,values,label] of [['statementCamp',rows.map(x=>campLabel(x.camp)),'전체 캠프'],['statementWave',rows.map(x=>waveLabel(x.wave)),'전체 근무']]){
+ const el=$('#'+id),old=el.value;el.innerHTML='<option value="">'+label+'</option>'+[...new Set(values)].sort().map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');el.value=[...el.options].some(o=>o.value===old)?old:'';}
+ refreshStatementDrivers();
+}
+function refreshStatementDrivers(){const rows=statementDrivers(),el=$('#statementDriver');el.innerHTML='<option value="">전체 기사</option>'+rows.map(x=>'<option value="'+esc(x.driver_id)+'">'+esc(x.name)+' / '+esc(x.camp)+'</option>').join('');if(!rows.some(x=>String(x.driver_id)===String(state.driver)))state.driver=rows.length===1?String(rows[0].driver_id):'';el.value=state.driver;}
+// BEGIN STATEMENT SELECTION
+function selectedStatementDrivers(){return statementDrivers().filter(x=>statementSelected.has(String(x.driver_id)));}
+function updateStatementButtons(){
+ const rows=statementDrivers(),n=selectedStatementDrivers().length,check=$('#statementAll'),single=rows.some(x=>String(x.driver_id)===String(state.driver));
+ if(check){check.checked=rows.length>0&&n===rows.length;check.indeterminate=n>0&&n<rows.length;check.disabled=!rows.length;}
+ $('#statementBatchCount').textContent=n?'선택 '+n+'명':'';
+ $('#pngStatement').disabled=statementImageDisabled()||(!n&&!single);
+ $('#pngStatement').textContent=n&&!single?'선택 기사 PNG 다운로드 · '+n+'명':'PNG 다운로드';
+}
+// END STATEMENT SELECTION
+function renderStatement(){
+ const p=payload(),rows=statementDrivers(),x=rows.find(r=>String(r.driver_id)===String(state.driver));$('#statementList').hidden=!!x;
+ $('#statementList').innerHTML=x?'':'<div class="tableWrap"><table><thead><tr><th><input type="checkbox" id="statementAll" aria-label="전체 선택"></th><th>기사</th><th>캠프</th><th>근무</th><th>전체 지급액</th><th>관리</th></tr></thead><tbody>'+rows.map(r=>'<tr><td><input type="checkbox" data-statement-check="'+esc(r.driver_id)+'" '+(statementSelected.has(String(r.driver_id))?'checked':'')+'></td><td>'+esc(r.name)+'</td><td>'+esc(r.camp)+'</td><td>'+esc(waveLabel(r.wave))+'</td><td class="num">'+payBreakdown(r)+'</td><td><button data-statement="'+esc(r.driver_id)+'">정산서 상세</button> <button data-statement-preview="'+esc(r.driver_id)+'" '+(statementImageDisabled()?'disabled':'')+'>이미지 확인</button> <button data-statement-download="'+esc(r.driver_id)+'" '+(statementImageDisabled()?'disabled':'')+'>PNG 다운로드</button> '+(dragonFor(r.driver_id)?'<button data-dragon-preview="'+esc(r.driver_id)+'" '+(statementImageDisabled()?'disabled':'')+'>용차 이미지 확인</button>':'')+'</td></tr>').join('')+'</tbody></table></div>';
+ $('#paper').parentElement.hidden=!x;$('#paper').innerHTML=x?((hasNormal(x)||!dragonFor(x.driver_id)?statementHtml(p,x):'')+(dragonFor(x.driver_id)?'<div class="dragonSeparate">'+dragonHtml(p,x)+'</div>':'')):'';updateStatementButtons();if(x&&!statementSeal)loadStatementSeal().then(()=>{if(String(state.driver)===String(x.driver_id))renderStatement();}).catch(()=>{});
+}
+let statementSeal='';
+let sealChecked=false;
+async function loadStatementSeal(){if(statementSeal||sealChecked)return statementSeal;let s;try{s=await api('/statement-seal');}catch(e){if(e.message==='SEAL_UNAVAILABLE'){sealChecked=true;return '';}throw e;}if(!['image/png','image/webp'].includes(s.mime)||! /^[A-Za-z0-9+/]+={0,2}$/.test(s.base64))throw Error('법인 도장 이미지 오류');statementSeal='data:'+s.mime+';base64,'+s.base64;return statementSeal;}
+function dragonFor(id){return (payload()?.dragon_statements||[]).find(g=>String(g.driver_id)===String(id));}
+function hasNormal(x){return !!(Number(x.gross)||Number(x.bank_transfer)||Number(x.delivery)||Number(x.return)||Number(x.loss)||Number(x.insurance)||Number(x.license_fee));}
+function dragonLossTable(rows){
+ if(!rows.length)return '';
+ const won=v=>fmt(Math.round(Number(v||0)))+'원';
+ const parsed=rows.map(r=>{const parts=String(r.item||'').split(/\s+\/\s+/),hasWaybill=parts.length>=3&&/^\d{8,}$/.test(parts[1].trim());return {...r,detail:hasWaybill?parts[0]:String(r.item||'—'),product:hasWaybill?parts.slice(2).join(' / '):'—'};});
+ return '<section class="dragonLossBlock"><h3>분실 · 파손</h3><table class="dragonLossTable"><colgroup><col style="width:16%"><col style="width:13%"><col style="width:19%"><col style="width:38%"><col style="width:14%"></colgroup><thead><tr><th>날짜</th><th>유형</th><th>상세</th><th>상품명</th><th>차감액</th></tr></thead><tbody>'+parsed.map(r=>'<tr><td>'+esc(r.date||'—')+'</td><td>분실파손</td><td>'+esc(r.detail)+'</td><td>'+esc(r.product)+'</td><td class="lossMoney">'+won(r.amount)+'</td></tr>').join('')+'</tbody><tfoot><tr><td colspan="4">합계</td><td class="lossMoney">'+won(rows.reduce((a,r)=>a+Number(r.amount||0),0))+'</td></tr></tfoot></table></section>';
+}
+function dragonHtml(p,x){const g=dragonFor(x.driver_id),m=x.master_snapshot||{},won=v=>fmt(Math.round(Number(v||0)))+'원';if(!g)throw Error('용차 상세 저장본 없음');
+ const td=v=>'<td>'+esc(v??'—')+'</td>',tr=a=>'<tr>'+a.map(td).join('')+'</tr>';
+ return '<div class="stTitle"><img src="/logo.png" alt="TO:NEST 로고"><h2>주식회사 투네스트 '+esc(p.month.slice(0,4))+'년 '+Number(p.month.slice(5))+'월 용차 지급명세서</h2></div><div class="stMetaLine"><span>용차 정산 · '+esc(p.period.from)+' ~ '+esc(p.period.to)+'</span><span>'+(locked()?'확정본':'검토용 · 미확정')+'</span></div><table class="stInfo"><thead><tr><th>성명</th><th>상호</th><th>사업자 번호</th><th>은행</th><th>계좌번호</th></tr></thead><tbody>'+tr([x.name,m.business_name,m.business_registration_number,m.payroll_bank_name,m.payroll_account_number])+'</tbody></table><h3 class="stBand">일자별 용차 내역</h3><table class="dragonItems"><thead><tr>'+['일자','캠프','주/야','라우트','단가','수량','프레시백','분실·파손','계산서','금액'].map(v=>'<th>'+v+'</th>').join('')+'</tr></thead><tbody>'+g.items.map(r=>tr([r.date,r.camp,waveLabel(r.wave),r.route+(Number(r.split_count)>1?' · 반띵':''),won(r.price),fmt(r.quantity),won(r.freshbag),won(r.loss),r.tax_invoice?'발행':'미발행',won(r.amount)])).join('')+'</tbody></table><h3 class="stBand">지급 및 공제 내역</h3><table><tbody>'+tr(['기본 배송·반품',won(g.base??g.receipt),'프레시백 인센티브',won(g.freshbag)])+tr(['분실·파손 차감',won(g.loss),'팀장 수당',won(g.team_bonus)])+tr(['용차 합계 (차감 반영)',won(g.receipt),'',''])+tr(['수수료 공제',won(g.commission),'고용·산재보험',won(g.insurance)])+'</tbody></table>'+dragonLossTable(g.losses||[])+'<h3 class="stBand">세금계산서 발행 금액</h3><table><thead><tr><th>공급가액</th><th>부가세</th><th>발행 합계</th><th>미발행</th></tr></thead><tbody>'+tr([won(g.supply),won(g.vat),won(g.issued),won(g.unissued)])+'</tbody></table><div class="payTotal"><span>실 지급액</span><b>'+won(g.paid)+'</b></div><div class="stSign"><p>귀하의 노고에 감사드립니다.</p><div class="stSignature"><strong>주식회사 투네스트</strong>'+(statementSeal?'<img class="stSeal" src="'+esc(statementSeal)+'" alt="법인 도장">':'<span class="note">법인 도장 미등록 · 직인 없는 명세서</span>')+'</div></div>';
+}
+function statementHtml(p,x){const m=x.master_snapshot||{};
+ const income=[['배송',x.delivery,x.delivery_amount],['반품',x.return,x.return_amount],['프레시백 회수 인센티브','',x.freshbag_amount],['미계약 라우트',x.uncontracted_quantity,x.uncontracted_amount],['프로모션','',x.promotion],['고정 팀장수당','',x.team_leader_fixed??0],['건당 팀장수당',x.team_leader_quantity??'',x.team_leader_unit??x.management],['기타 / 수동 조정','',Number(x.other_category)+Number(x.adjustment)]];
+ const deduction=[['고용보험',x.employment_insurance],['산재보험',x.accident_insurance],['배번호 관리비',x.license_fee],['분실·파손 차감',x.loss]];
+
+ const money=v=>fmt(Math.round(Number(v||0)))+'원', cell=v=>esc(v??'—'),tr=(a,b,c,d)=>'<tr><th>'+cell(a)+'</th><td>'+cell(b)+'</td><th>'+cell(c)+'</th><td>'+cell(d)+'</td></tr>';
+ return '<div class="stTitle"><img src="/logo.png" alt="TO:NEST 로고"><h2>주식회사 투네스트 '+esc(p.month.slice(0,4))+'년 '+Number(p.month.slice(5))+'월 수수료 지급명세서</h2></div><div class="stMetaLine"><span>회사명: 주식회사 투네스트</span><span>'+ (locked()?'확정본':'검토용 · 미확정')+' / v'+esc(state.data?.run?.version||'—')+'</span></div><table class="stInfo">'+tr('성명',x.name,'연락처',m.contact_phone)+tr('배송 아이디',x.primary_id,'배송 캠프',x.camp)+tr('지급 은행',m.payroll_bank_name,'화물운송자격증',m.transport_qualification_number)+tr('계좌번호',m.payroll_account_number,'차량번호',m.vehicle_plate_number)+'</table><table class="stPeriod"><thead><tr><th>수수료 산정기간</th><th>입차 일수</th><th>개별단가 (부가세 포함)</th></tr></thead><tbody><tr><td>'+esc(p.period.from)+' ~ '+esc(p.period.to)+'</td><td>'+fmt(x.work_days)+'일</td><td>노선별 상이</td></tr></tbody></table><h3 class="stBand">수수료 및 공제 내역</h3><div class="stColumns"><table><thead><tr><th>항목</th><th>수량</th><th>금액</th></tr></thead><tbody>'+income.filter(r=>Number(r[2])!==0||['배송','반품','프레시백 회수 인센티브','미계약 라우트','프로모션'].includes(r[0])).map(r=>'<tr><td>'+esc(r[0])+'</td><td>'+ (r[1]===''?'—':fmt(r[1]))+'</td><td class="num">'+money(r[2])+'</td></tr>').join('')+'</tbody><tfoot><tr><td>합계 (A)</td><td>'+fmt(Number(x.delivery)+Number(x.return))+'</td><td class="num">'+money(x.gross)+'</td></tr></tfoot></table><table class="stDeduct"><thead><tr><th>공제 항목</th><th>금액</th></tr></thead><tbody>'+deduction.map(r=>'<tr><td>'+esc(r[0])+'</td><td class="num">'+money(r[1])+'</td></tr>').join('')+'</tbody><tfoot><tr><td>공제금액 (B)</td><td class="num">'+money(Number(x.insurance)+Number(x.loss)+Number(x.license_fee))+'</td></tr></tfoot></table></div><h3 class="stBand">세금계산서 발행 금액</h3><table><thead><tr><th>공급가액</th><th>부가세</th><th>합계</th></tr></thead><tbody><tr><td>'+money(x.invoice_supply)+'</td><td>'+money(x.invoice_vat)+'</td><td>'+money(x.invoice_total)+'</td></tr></tbody></table><div class="payTotal"><span>실 지급액 (A-B)</span><b>'+money(x.bank_transfer)+'</b></div><div class="stSign"><p>귀하의 노고에 감사드립니다.</p><div class="stSignature"><strong>주식회사 투네스트</strong>'+(statementSeal?'<img class="stSeal" src="'+esc(statementSeal)+'" alt="법인 도장">':'<span class="note">법인 도장 미등록 · 직인 없는 명세서</span>')+'</div></div>';
+}
+async function statementPngFile(id,dragon=false){const p=payload(),x=p?.drivers.find(r=>String(r.driver_id)===String(id));if(!x||excludedPayee(x)||!state.data?.run||(!locked()&&state.sourceChanged))throw Error('계산 후 저장된 최신 정산서만 출력할 수 있습니다.');await loadStatementSeal();const node=document.createElement('div');node.className='paper stExport';node.style.cssText='position:fixed;left:-12000px;top:0;width:900px;max-width:none;z-index:-1';node.innerHTML=dragon?dragonHtml(p,x):statementHtml(p,x);node.querySelector(".stMetaLine span:last-child")?.remove();document.body.appendChild(node);try{await Promise.all([...node.querySelectorAll('img')].map(i=>i.decode()));const c=await html2canvas(node,{backgroundColor:'#fff',scale:2,useCORS:true});const blob=await new Promise(r=>c.toBlob(r,'image/png'));if(!blob)throw Error('PNG 생성 실패');return {blob,name:dragon?statementFilename(state.month,x).replace(/_정산\.png$/,'_용차.png'):statementFilename(state.month,x)};}finally{node.remove();}}
+// BEGIN STATEMENT BATCH
+async function statementBatch(){
+ const rows=selectedStatementDrivers(),used=new Set(),failed=[];let count=0;
+ if(!rows.length)return toast('다운로드할 기사를 선택하세요.');
+ try{for(let i=0;i<rows.length;i++){const x=rows[i];$('#pngStatement').textContent='PNG 생성 '+(i+1)+' / '+rows.length;
+  try{if(!dragonFor(x.driver_id)&&Number(x.external_paid))throw Error('용차 상세 저장본 없음 · 원본 변경 확인 필요');for(const type of (dragonFor(x.driver_id)?(hasNormal(x)?[false,true]:[true]):[false])){const f=await statementPngFile(x.driver_id,type);if(used.has(f.name))f.name=f.name.replace(/\.png$/,'_'+safeFilename(x.primary_id||x.driver_id)+'.png');used.add(f.name);download(f.blob,f.name);count++;await new Promise(r=>setTimeout(r,350));}}catch(e){failed.push(x.name+': '+(e.message||e));}
+  if(i+1<rows.length)await new Promise(r=>setTimeout(r,350));
+ }const message=count+'명 PNG 다운로드 요청'+(failed.length?' · 실패: '+failed.join(', '):' 완료');if(failed.length)throw Error(message);toast(message+(count>1?' · 여러 파일 다운로드를 허용하세요.':''));
+ }finally{updateStatementButtons();}
+}
+async function downloadSelectedStatement(){if(state.driver)return downloadStatement();return statementBatch();}
+// END STATEMENT BATCH
+for(const id of ['statementCamp','statementWave','statementSearch'])$('#'+id)[id==='statementSearch'?'oninput':'onchange']=()=>{state.driver='';refreshStatementDrivers();renderStatement();renderActions();};
+$('#statementList').addEventListener('change',e=>{const b=e.target;if(b.id==='statementAll'){for(const x of statementDrivers()){if(b.checked)statementSelected.add(String(x.driver_id));else statementSelected.delete(String(x.driver_id));}renderStatement();}else if(b.dataset.statementCheck){if(b.checked)statementSelected.add(b.dataset.statementCheck);else statementSelected.delete(b.dataset.statementCheck);updateStatementButtons();}});
+
+function tab(t){state.tab=t;document.querySelectorAll('[data-tab]').forEach(b=>{b.classList.toggle('active',b.dataset.tab===t);b.setAttribute('aria-selected',String(b.dataset.tab===t));});for(const k of ['main','qty','statement'])$('#'+k+'Tab').hidden=k!==t;}
+function openDialog(title,body,buttons=''){ $('#dialogTitle').textContent=title;$('#dialogBody').innerHTML=body;$('#dialogFoot').innerHTML=buttons||'<button data-close>닫기</button>';if(!$('#dialog').open)$('#dialog').showModal(); }
+const field=(label,key,value='',type='text',wide=false)=>`<label class="${wide?'wide':''}">${esc(label)}<input data-field="${esc(key)}" type="${type}" ${type==='number'?'step="any"':''} value="${esc(value??'')}"></label>`;
+const check=(label,key,value)=>`<label class="checkline wide"><input type="checkbox" data-field="${esc(key)}" ${value?'checked':''}>${esc(label)}</label>`;
+const select=(label,key,value,options)=>`<label>${esc(label)}<select data-field="${esc(key)}">${options.map(o=>`<option value="${esc(o[0])}" ${String(value)===String(o[0])?'selected':''}>${esc(o[1])}</option>`).join('')}</select></label>`;
+function values(){const o={};$('#dialogBody').querySelectorAll('[data-field]').forEach(e=>o[e.dataset.field]=e.type==='checkbox'?e.checked:e.type==='number'?(e.value===''?null:Number(e.value)):e.value);return o;}
+function buttons(id,label='저장'){return`<button data-close>취소</button><button id="${id}" class="primary" ${locked()?'disabled':''}>${label}</button>`;}
+function assignmentOptions(){return [['','기사 선택'],['company','회사 귀속'],['heroes','외부업체 용차'],['split','공동 정산 (1/N)'],...(state.data?.drivers||[]).slice().sort((a,b)=>String(a.person_name||'').localeCompare(String(b.person_name||''),'ko')||String(a.coupang_id||'').localeCompare(String(b.coupang_id||''))).map(d=>[String(d.pk_id),[d.person_name,d.coupang_id,d.camp_code].filter(Boolean).join(' / ')])];}
+function assignmentMatches(options,query,selected){const terms=String(query||'').trim().toLowerCase().split(/\s+/).filter(Boolean);return options.filter(o=>!o[0]||o[0]===selected||terms.every(q=>o[1].toLowerCase().includes(q)));}
+function renderHeroes(){
+ const p=payload(),a=p?.heroes||[];
+ $('#heroesSummary').innerHTML=a.length?'<div class="tableWrap"><table><thead><tr><th>일자 / 원본 ID</th><th>캠프 / 라우트</th><th>업체 / 입금정보</th><th class="num">배송</th><th class="num">반품</th><th class="num">쿠팡 수입 (VAT 포함)</th><th class="num">업체 지급액</th><th class="num">차액</th><th>관리</th></tr></thead><tbody>'+a.map(x=>'<tr><td>'+esc(x.date)+'<div class="cellSub">'+esc(x.source_id)+'</div></td><td>'+esc((x.camps||[]).join(', '))+'<div class="cellSub">'+esc((x.routes||[]).join(', '))+'</div></td><td>'+esc(x.company)+'<div class="cellSub">'+esc(x.bank)+' '+esc(x.account)+'</div></td><td class="num">'+fmt(x.delivery)+'</td><td class="num">'+fmt(x.return)+'</td><td class="num">'+fmt(x.raw_gross)+'</td><td class="num">'+fmt(x.payable)+'</td><td class="num '+(x.margin<0?'negative':'')+'">'+fmt(x.margin)+'</td><td><button class="small" data-edit-assignment="'+esc(x.id)+'">수정</button></td></tr>').join('')+'</tbody></table></div><p class="note">외부업체 지급 합계 '+fmt(p.totals?.heroes_paid)+'원 · 일반 기사 정산과 별도</p>':'<p class="note">등록된 외부업체 용차가 없습니다. 귀속 변경에서 외부업체 용차를 선택해 등록할 수 있습니다.</p>';
+}
+function assignmentId(v){return String(v||'').split('/')[0].replace(/\s+/g,'').toLowerCase().replace(/@df$/,'');}
+function assignmentDay(a){return a?.delivery_date??a?.date_from??'';}
+function originalDriver(source){
+ const id=assignmentId(source),drivers=state.data?.drivers||[];
+ if(id==='영업점수수료')return '';
+ const monthly=(state.data?.assignments||[]).find(a=>assignmentId(a.source_id)===id&&!assignmentDay(a));
+ if(monthly)return monthly.target_kind==='driver'?String(monthly.target_driver_id):'';
+ const primary=drivers.filter(d=>assignmentId(d.coupang_id)===id);
+ const candidates=primary.length?primary:drivers.filter(d=>(d.alias_ids||[]).some(a=>assignmentId(a)===id));
+ return candidates.length===1?String(candidates[0].pk_id):'';
+}
+function openAssignment(row=null,existing=null){if(qtyLocked())return toast('수량 재개방 후 귀속을 변경하세요.');
+ const v=row||{},current=state.data?.assignments||[];
+ const old=v.date?current.find(a=>assignmentId(a.source_id)===assignmentId(v.source_id)&&assignmentDay(a)===v.date):null,r=existing||old||{};
+ const source=r.source_id||assignmentId(v.source_id),target=r.target_kind==='split'?'split':r.target_kind==='heroes'?'heroes':r.target_kind==='company'?'company':String(r.target_driver_id||v.target||(v.driver_id&&!String(v.driver_id).startsWith('heroes:')?v.driver_id:'')||'');
+ const options=assignmentOptions(),driverOptions=options.filter(o=>/^\d+$/.test(o[0]));
+ const day=assignmentDay(r)||v.date||'';
+ const selected=new Set((r.split_driver_ids||[]).map(String));
+ const sourceIds=[...new Set([...(v.sourceOptions||[]),...(payload()?.details||[]).map(x=>assignmentId(x.source_id)),...(state.data?.drivers||[]).map(d=>assignmentId(d.coupang_id))].filter(Boolean))].sort();
+ const displayTarget=a=>a.target_kind==='split'?'공동 정산 1/'+(1+(a.split_driver_ids||[]).length)+' · '+[name(originalDriver(a.source_id)),...(a.split_driver_ids||[]).map(id=>name(id))].join(', '):a.target_kind==='heroes'?'외부업체 용차 · '+(a.vendor_company||'')+' / '+fmt(a.vendor_amount)+'원':name(a.target_kind==='company'?'company':a.target_driver_id);
+ const list=current.map(a=>'<tr><td>'+esc(a.source_id)+'</td><td>'+esc(assignmentDay(a)||'해당 월 전체')+'</td><td>'+esc(displayTarget(a))+'</td><td><button class="small" data-edit-assignment="'+esc(a.id)+'">수정</button> <button class="small danger" data-delete-assignment="'+esc(a.id)+'" '+(locked()?'disabled':'')+'>삭제</button></td></tr>').join('');
+ const form='<p class="note">'+esc(state.month)+' 정산월에만 적용됩니다. 실제 정산 원본의 배송일을 달력에서 선택합니다. 원본 ID를 입력하면 해당 계정의 배송일이 표시됩니다.</p><div class="formGrid"><label>원본 ID<input data-field="source_id" list="assignmentSourceIds" value="'+esc(source)+'" autocomplete="off"><datalist id="assignmentSourceIds">'+sourceIds.map(id=>'<option value="'+esc(id)+'"></option>').join('')+'</datalist></label>'+'<div><label>선택된 배송일<input data-field="delivery_date" value="'+esc(day)+'" readonly placeholder="달력에서 선택"></label><div class="note" id="assignmentDateHint"></div></div>'+'<div><label>귀속 대상 검색<input id="assignmentSearch" type="search" placeholder="이름 / 쿠팡 ID / 캠프 검색" autocomplete="off"></label>'+select('정산 처리','target',target,options)+'</div>'+field('사유 (선택)','reason',r.reason||'')+'<div class="assignmentCal wide" id="assignmentCalendar"></div><div id="splitFields" class="wide" hidden><h3>공동 정산 참여 기사</h3><p class="note" id="splitInfo"></p><label>추가 기사 검색<input id="splitSearch" type="search" placeholder="이름 / 쿠팡 ID / 캠프"></label><div id="splitSelected" style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0"></div><div id="splitOptions" style="max-height:220px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:10px"></div><p class="note">원래 기사의 해당 일자 정산 지급액, 배송·반품 수량, 인센티브 및 분실 차감을 참여 인원수로 나눕니다. 기사별 보험 및 월 고정수당은 별도 계산합니다.</p></div><div id="heroesFields" class="wide" hidden><h3>외부업체 입금 정보</h3><p class="note">선택한 배송일 하루의 계정 원본을 업체 정산으로 분류합니다.</p><div class="formGrid">'+field('지급 업체 / 예금주','vendor_company',r.vendor_company||'','text',true)+field('입금은행','vendor_bank',r.vendor_bank||'')+field('계좌번호','vendor_account',r.vendor_account||'')+field('총 지급액 (원)','vendor_amount',r.vendor_amount??'','number',true)+'</div></div></div><h3>등록된 귀속 / 공동 정산</h3><div class="tableWrap"><table><thead><tr><th>원본 ID</th><th>배송일</th><th>정산 대상</th><th></th></tr></thead><tbody>'+(list||'<tr><td colspan="4">등록된 규칙이 없습니다.</td></tr>')+'</tbody></table></div>';
+ openDialog('귀속 변경 / 공동 정산',form,buttons('saveAssignment'));
+ const f=k=>$('#dialogBody').querySelector('[data-field="'+k+'"]'),sel=f('target'),search=$('#assignmentSearch');
+ search.oninput=()=>{const prev=sel.value;sel.innerHTML=assignmentMatches(options,search.value,prev).map(o=>'<option value="'+esc(o[0])+'">'+esc(o[1])+'</option>').join('');sel.value=prev;};
+ search.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const hits=assignmentMatches(options,search.value,'').filter(o=>o[0]);if(hits.length===1){sel.value=hits[0][0];sync();}else sel.focus();}};
+ function drawParticipants(){
+  const base=originalDriver(f('source_id').value);if(base)selected.delete(base);
+  const label=base==='company'?'회사 귀속':driverOptions.find(o=>o[0]===base)?.[1]||'원래 기사를 찾을 수 없음';
+  $('#splitInfo').textContent='원래 기사: '+label+' · 총 '+(selected.size+1)+'명 (1/'+(selected.size+1)+')';
+  $('#splitSelected').innerHTML=[...selected].map(id=>'<button type="button" class="small" data-remove-split="'+esc(id)+'">'+esc(driverOptions.find(o=>o[0]===id)?.[1]||id)+' ×</button>').join('');
+  const matches=assignmentMatches(driverOptions,$('#splitSearch').value,'').filter(o=>o[0]!==base);
+  $('#splitOptions').innerHTML=matches.map(o=>'<label style="display:flex;align-items:center;gap:8px;padding:5px"><input style="width:auto" type="checkbox" data-split-id="'+esc(o[0])+'" '+(selected.has(o[0])?'checked':'')+' '+(locked()?'disabled':'')+'>'+esc(o[1])+'</label>').join('')||'<p class="note">검색 결과 없음</p>';
+ }
+ $('#splitSearch').oninput=drawParticipants;
+ $('#splitOptions').onchange=e=>{const id=e.target.dataset.splitId;if(!id)return;if(e.target.checked){if(selected.size>=19){e.target.checked=false;return toast('추가 기사는 최대 19명입니다.');}selected.add(id);}else selected.delete(id);drawParticipants();};
+ $('#splitSelected').onclick=e=>{const id=e.target.closest('[data-remove-split]')?.dataset.removeSplit;if(id&&!locked()){selected.delete(id);drawParticipants();}};
+ let lastSource=assignmentId(f('source_id').value);
+ function drawCalendar(){
+  const source=assignmentId(f('source_id').value),hero=sel.value==='heroes',split=sel.value==='split',required=hero||split;
+  const rows=accountDayDetails(payload()?.details||[],source,payload()?.period),byDate=new Map(rows.map(x=>[x.date,x])),period=payload()?.period;
+  const box=$('#assignmentCalendar'),dateInput=f('delivery_date');
+  if(dateInput.value&&!byDate.has(dateInput.value))dateInput.value='';
+  if(required&&!dateInput.value&&rows.length===1)dateInput.value=rows[0].date;
+  $('#assignmentDateHint').textContent=required?'원본 날짜만 선택 가능':'월 전체 귀속은 날짜 미선택';
+  const dates=calendarDates(period);
+  const cell=(date,g)=>{
+   if(!date)return '<div class="calBlank"></div>';
+   const selected=dateInput.value===date,disabled=!g||locked();
+   const work=g?.days.size?'':' · 기타',title=g?[...g.camps].join(', ')+' / '+[...g.waves].join(', '):'정산 원본 없음';
+   return '<button type="button" class="calCell '+(g?calWave(g.waves):'')+'" data-cal-date="'+esc(date)+'" aria-pressed="'+selected+'" title="'+esc(title)+'" '+(disabled?'disabled':'')+'><b>'+esc(date.slice(5).replace('-','/'))+'</b>'+(g?'<small>'+esc([...g.camps].join(', ')||'캠프 미상')+'</small><small>배 '+fmt(g.parcel)+' / 반 '+fmt(g.return)+'</small><small>'+esc([...g.waves].join('·')||'근무 미상')+esc(work)+'</small>':'<small>—</small>')+'</button>';
+  };
+  const outside=rows.filter(g=>!period||g.date<period.from||g.date>period.to),picked=byDate.get(dateInput.value);
+  box.innerHTML='<h3>정산월 출근일자 선택 · '+esc(period?period.from+' ~ '+period.to:state.month)+'</h3><p class="note">'+(source?'원본 계정 '+esc(source):'원본 ID를 먼저 선택하세요.')+' · 배송 원본 기준이며 실제 출퇴근 기록과는 다를 수 있습니다.</p><div class="calLegend"><span class="day">주간</span><span class="night">야간/심야</span><span class="mixed">주야 혼합</span><span>원본 없음</span></div><div class="calGrid">'+['일','월','화','수','목','금','토'].map(s=>'<div class="calWeek">'+s+'</div>').join('')+dates.map(date=>cell(date,byDate.get(date))).join('')+'</div>'+(!rows.length?'<p class="note">이 계정의 정산 원본 일자가 없습니다.</p>':'')+(outside.length?'<p class="note">기간 외 소급·수기 정산 일자</p><div class="calOutside">'+outside.map(g=>cell(g.date,g)).join('')+'</div>':'')+'<div class="calSelected">'+(picked?'<b>'+esc(picked.date)+'</b> · '+esc([...picked.camps].join(', '))+' · 배송 '+fmt(picked.parcel)+' / 반품 '+fmt(picked.return)+' · '+esc([...picked.waves].join(', '))+' · 원본 수입(VAT 제외) '+fmt(picked.raw_amount)+'원':'날짜 미선택'+(required?' · 정산할 일자를 선택하세요.':' · 해당 월 전체 귀속'))+'</div>'+(!required?'<button type="button" class="small" data-cal-clear style="margin-top:6px" '+(locked()?'disabled':'')+'>날짜 선택 해제 / 월 전체 귀속</button>':'');
+  box.onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;if(b.dataset.calDate&&byDate.has(b.dataset.calDate)){dateInput.value=b.dataset.calDate;drawCalendar();}else if(b.hasAttribute('data-cal-clear')&&!required){dateInput.value='';drawCalendar();}};
+ }
+ function sync(){const hero=sel.value==='heroes',split=sel.value==='split';$('#heroesFields').hidden=!hero;$('#splitFields').hidden=!split;if(split)drawParticipants();drawCalendar();}
+ sel.onchange=sync;f('source_id').oninput=()=>{const id=assignmentId(f('source_id').value);if(lastSource!==id){f('delivery_date').value='';lastSource=id;}if(sel.value==='split')drawParticipants();drawCalendar();};sync();
+ $('#saveAssignment').onclick=()=>{const x=values(),id=assignmentId(x.source_id),hero=x.target==='heroes',company=x.target==='company',split=x.target==='split';
+  if(!id||!x.target)return toast('원본 ID와 정산 처리를 선택하세요.');
+  if((hero||split)&&!x.delivery_date)return toast('달력에서 정산할 일자를 선택하세요.');
+  if(x.delivery_date&&!accountDayDetails(payload()?.details||[],id,payload()?.period).some(g=>g.date===x.delivery_date))return toast('원본이 있는 날짜를 선택하세요.');
+  if(split&&(!originalDriver(id)||!selected.size||selected.has(originalDriver(id))))return toast('원래 기사 외에 공동 정산할 기사를 추가하세요.');
+  if(hero&&(!x.vendor_company.trim()||!x.vendor_bank.trim()||!x.vendor_account.trim()||x.vendor_amount===null||!Number.isSafeInteger(x.vendor_amount)||x.vendor_amount<0))return toast('업체, 은행, 계좌번호, 지급액을 확인하세요.');
+  const other=current.find(a=>a.id!==r.id&&assignmentId(a.source_id)===id&&assignmentDay(a)===(x.delivery_date||''));
+  if(other)return toast('해당 계정·일자의 등록된 규칙을 수정해 주세요.');
+  const data={id:r.id||null,source_id:id,delivery_date:x.delivery_date||null,target_kind:split?'split':hero?'heroes':company?'company':'driver',target_driver_id:split||hero||company?null:x.target,split_driver_ids:split?[...selected]:[],reason:x.reason.trim()||(split?'공동 정산':hero?'외부업체 용차 사용':'귀속 변경')};
+  if(hero)for(const key of ['vendor_company','vendor_bank','vendor_account','vendor_amount'])data[key]=x[key];
+  busy(async()=>{await command('assignment_save',data);$('#dialog').close();});
+ };
+}
+function openDriver(id){const d=state.data.drivers.find(x=>String(x.pk_id)===String(id));if(!d)return;
+ const item=(label,v)=>`<label>${esc(label)}<input type="text" readonly value="${esc(v==null||v===''?'미등록':v)}"></label>`;
+ const fixed=String(d.fixed_unit_price??'').trim(),fee=String(d.fixed_commission_amount??'').trim();const mode=fixed==='개별'?'라우트별 단가':Number(fixed.replace(/[^0-9.\-]/g,''))>0?'고정 단가':fixed||fee?'원본 단가 - 고정 수수료':'미등록';
+ const x=payload()?.drivers?.find(r=>String(r.driver_id)===String(id));
+ openDialog(`${d.person_name} · 기사정보 기준`,`<p class="note">투네스트 정보의 현재 기준과 용차 정산 원본을 사용합니다. 수정은 원본 화면에서 저장한 뒤 다시 조회하세요.</p><div class="formGrid">${item('캠프',d.camp_code)}${item('주간/야간',d.wave)}${item('직책',d.position_title)}${item('이번 달 정산 반영 계정',sourceAccountIds(x).join(', ')||'해당 월 원본 없음')}${item('단가 방식',mode)}${item('고정 단가 (VAT 포함)',d.fixed_unit_price)}${item('고정 수수료',d.fixed_commission_amount)}${item('고정 팀장수당',fmt(d.team_leader_fixed_allowance??0)+'원')}${item('건당 팀장수당',fmt(d.team_leader_unit_allowance??0)+'원')}${item('고용산재',d.employment_accident_insurance)}${item('용차 수수료',d.dragon_car_commission)}${item('용차 실지급액',x?fmt(x.external_paid)+'원':'—')}${item('용차 고용산재',x?fmt(x.external_insurance)+'원':'—')}</div>`,`<button data-close>닫기</button><a class="primary" href="/tonest_info" target="_blank" rel="noopener noreferrer">투네스트 정보 열기</a><span class="note">용차 원천 등록 화면은 아직 미연동</span>`);
+}
+function openMonthSettings(){const s=state.data?.meta?.settings||{};
+ openDialog('월별 계산 기준',`<p class="note">보험 계산은 첨부 엑셀의 계수(0.654, 0.8%, 0.88%, 최저 기준)를 이식한 것입니다. 법령·공단 고지서 적합성이 자동 검증된 것은 아닙니다.</p><div class="formGrid">${check('이번 달 고용·산재 계산 기준을 확인함','insurance_rules_reviewed',s.insurance_rules_reviewed)}${check('이번 달 고정비 목록을 확인함','company_costs_reviewed',s.company_costs_reviewed)}${field('확인 메모','review_note',s.review_note||'','text',true)}<p class="note wide">라우트별 단가는 등록된 라우트 단가 및 적용기간 데이터를 사용합니다.</p></div>`,buttons('saveMonthSettings'));
+ $('#saveMonthSettings').onclick=()=>busy(async()=>{await command('month_settings',{settings:values()});$('#dialog').close();});
+}
+function openCosts(){const costs=state.data?.meta?.costs||[],templates=state.data?.fixed_costs||[];
+ const costInput=(c,i)=>`<div class="costRow" data-cost-row><input data-cost-desc aria-label="내역" value="${esc(c.description)}" style="flex:1;min-width:100px"><input data-cost-amount type="number" min="0" step="0.01" aria-label="금액" value="${esc(c.amount)}" style="width:150px"><button class="small danger" data-remove-cost ${locked()?'disabled':''}>삭제</button></div>`;
+ openDialog('고정비 관리',`<p class="note">기본 비용표는 PK / 내역 / 금액 3개 컬럼입니다. 월별 정산에는 별도 복사본을 저장합니다.</p><h3>${esc(state.month)} 적용 비용</h3><div id="monthlyCosts">${costs.map(costInput).join('')}</div><button id="addCost" class="small" ${locked()?'disabled':''}>+ 이번 달 비용</button> <button id="applyCostDefaults" class="small" ${locked()?'disabled':''}>기본표에서 다시 가져오기</button><h3>기본 비용표</h3><div class="tableWrap"><table><thead><tr><th>PK</th><th>내역</th><th class="num">금액</th><th></th></tr></thead><tbody>${templates.map(c=>`<tr><td>${c.id}</td><td>${esc(c.description)}</td><td class="num">${fmt(c.amount)}</td><td><button class="small" data-edit-template="${c.id}" ${locked()?'disabled':''}>수정</button> <button class="small danger" data-delete-template="${c.id}" ${locked()?'disabled':''}>삭제</button></td></tr>`).join('')}</tbody></table></div><button id="addTemplate" class="small" ${locked()?'disabled':''}>+ 기본 비용</button>`,buttons('saveCosts','이번 달 비용 저장'));
+ $('#addCost').onclick=()=>$('#monthlyCosts').insertAdjacentHTML('beforeend',costInput({description:'',amount:0},0));
+ $('#saveCosts').onclick=()=>{const a=[...$('#monthlyCosts').querySelectorAll('[data-cost-row]')].map(r=>({description:r.querySelector('[data-cost-desc]').value.trim(),amount:Number(r.querySelector('[data-cost-amount]').value)}));if(a.some(x=>!x.description||!Number.isFinite(x.amount)||x.amount<0))return toast('내역과 금액을 확인하세요.');busy(async()=>{await command('costs_save',{costs:a});$('#dialog').close();});};
+ $('#applyCostDefaults').onclick=()=>{if(confirm('이번 달 비용을 기본표로 바꾸겠습니까?'))busy(async()=>{await command('costs_apply');openCosts();});};$('#addTemplate').onclick=()=>editTemplate();
+}
+function editTemplate(id){const t=state.data.fixed_costs.find(x=>String(x.id)===String(id));const description=prompt('고정비 내역',t?.description||'');if(description===null)return;const a=prompt('금액 (원)',String(t?.amount??0));if(a===null)return;const amount=Number(a.replace(/,/g,''));if(!description.trim()||!Number.isFinite(amount)||amount<0)return toast('내역과 금액을 확인하세요.');busy(async()=>{await command('cost_master_save',{id:t?.id||null,description,amount});openCosts();});}
+function openHistory(){openDialog('저장 / 수정 이력',`<p class="note">과거 버전은 DB에 보존됩니다. 본 화면은 현재 저장본을 표시합니다.</p><table><thead><tr><th>버전</th><th>저장시각</th><th>계산기</th></tr></thead><tbody>${(state.data?.history||[]).map(x=>`<tr><td>v${x.version}</td><td>${esc(new Date(x.created_at).toLocaleString('ko-KR'))}</td><td>${esc(x.engine_version)}</td></tr>`).join('')}</tbody></table><h3>최근 변경</h3><table><thead><tr><th>작업</th><th>시각</th></tr></thead><tbody>${(state.data?.audit||[]).map(x=>`<tr><td>${esc(x.action)}</td><td>${esc(new Date(x.created_at).toLocaleString('ko-KR'))}</td></tr>`).join('')}</tbody></table>`);}
+function csv(name,header,rows){const cell=v=>{const s=String(v??'');return '"'+(/^[=+\-@\t\r]/.test(s)&&typeof v!=='number'?"'"+s:s).replaceAll('"','""')+'"';};download(new Blob(['﻿'+[header,...rows].map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),name);}
+function download(blob,name){const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+$('#driverFilter').oninput=renderMain;$('#qtyFilter').oninput=()=>{state.page=0;renderQty();};$('#qtyDriver').onchange=()=>{state.page=0;$('#qtyFilter').value='';renderQty();};for(const id of ['qtyCamp','qtyWave'])$('#'+id).onchange=()=>{state.page=0;refreshQtyDriver();renderQty();};$('#qtyDailyTable').addEventListener('change',e=>{const b=e.target;if(b.id==='qtyCheckAll'){for(const x of qtyVisibleDrivers){const id=String(x.driver_id);if(b.checked)qtySelected.add(id);else qtySelected.delete(id);}renderQty();}else if(b.dataset.qtyCheck){if(b.checked)qtySelected.add(b.dataset.qtyCheck);else qtySelected.delete(b.dataset.qtyCheck);renderQty();}});$('#statementDriver').onchange=()=>{state.driver=$('#statementDriver').value;renderStatement();renderActions();};$('#qtyPrev').onclick=()=>{state.page--;renderQty();};$('#qtyNext').onclick=()=>{state.page++;renderQty();};
+$('#reload').onclick=()=>busy(load);$('#month').onchange=()=>{resetUnloadedMonth();};$('#openAssignment').onclick=()=>openAssignment();$('#addHeroes').onclick=()=>openAssignment({target:'heroes'});$('#openCosts').onclick=openCosts;$('#openMonthSettings').onclick=openMonthSettings;$('#openHistory').onclick=openHistory;$('#closeDialog').onclick=()=>$('#dialog').close();
+$('#calculate').onclick=()=>busy(async()=>{await ensureMonth();await api('/calculate',{month:state.month,expected_revision:rev(),expected_run_id:state.data.run?.id||null});await load();toast('계산 결과를 새 버전으로 저장했습니다.');});
+$('#checkSource').onclick=()=>busy(async()=>{const r=await api('/check',{month:state.month});state.sourceChanged=!!r.changed;render();toast(r.changed?'원본이 변경되었습니다.':'저장본과 같은 원본입니다.');});
+$('#confirmQuantity').onclick=()=>{if(qtyLocked()){const reason=prompt('수량 재개방 사유를 입력하세요.');if(reason?.trim())busy(async()=>{await command('quantity_reopen',{reason});toast('수량을 재개방했습니다.');});}else if(confirm('현재 저장본의 수량을 확정하고 기사 공개용으로 저장할까요?'))busy(async()=>{await command('quantity_confirm',{run_id:state.data.run.id});toast('수량을 확정했습니다.');});};
+$('#confirmMonth').onclick=()=>{if(locked()){const reason=prompt('재개방 사유를 입력하세요.');if(reason?.trim())busy(()=>command('reopen',{reason}));}else if(confirm('현재 저장본을 확정하고 잠글까요?'))busy(async()=>{await command('confirm');toast('정산을 확정했습니다.');});};
+$('#exportMain').onclick=()=>csv(`tonest_${state.month}_main.csv`,['기사','캠프','ID','배송','반품','원본 수입 합계','지급총액 합계','보험 합계','일반 정산','용차 정산','전체 이체액'],sortedMainDrivers(payload()?.drivers||[]).map(x=>[x.name,x.camp,x.primary_id,x.delivery,x.return,Number(x.raw_gross||0)+Number(x.external_receipt||0),Number(x.gross||0)+Number(x.external_payroll||0),Number(x.insurance||0)+Number(x.external_insurance||0),x.bank_transfer,x.external_paid,combinedPay(x)]));
+$('#exportQty').onclick=()=>{
+ if(qtyContext().mode==='summary'){
+  const p=qtyPayload(),rows=qtyRows();
+  return csv(state.month+'_quantity_summary.csv',['기사','ID','캠프','근무','출근일수','배송','반품','합계'],qtyContext().list.map(x=>{const r=quantityReportData(rows.filter(y=>String(y.driver_id)===String(x.driver_id)),p.period);return [x.name,x.primary_id,campLabel(x.camp),waveLabel(x.wave),r.workDays,r.delivery,r.returns,r.total];}));
+ }
+ csv('tonest_'+state.month+'_quantity.csv',['날짜','기사','원본ID','캠프','근무','원본배송','원본반품','지급배송','지급반품','지급합계','구분'],dailyQtyRows().map(g=>[g.date,name(g.driver_id),[...g.ids].join(', '),[...g.camps].join(', '),[...g.waves].join(', '),g.parcel,g.return,g.pay_delivery,g.pay_return,qAdd(g.pay_delivery,g.pay_return),qtyStatus(g)]));
+};
+$('#previewQty').onclick=()=>busy(()=>pngQuantity());$('#pngQty').onclick=()=>busy(()=>downloadQuantity());$('#pngQtyBatch').onclick=()=>busy(pngQuantityBatch);
+$('#printStatement').onclick=()=>busy(async()=>{if(!state.data?.run)throw Error('계산 후 저장된 정산서만 출력할 수 있습니다.');await loadStatementSeal();renderStatement();await Promise.all([...$('#paper').querySelectorAll('img')].map(i=>i.decode()));window.print();});
+$('#logoutBtn').onclick=async()=>{if(!confirm('로그아웃하시겠습니까?'))return;try{
+ const result=await bounded(supa.auth.signOut(),12000,'SESSION_TIMEOUT');if(result?.error)throw new Error(result.error.message||'SESSION_UNAVAILABLE');
+ location.replace('/');
+ }catch(e){if(e.message==='LOGIN_REQUIRED'){location.replace('/');return;}error(e);}};$('#previewStatement').onclick=()=>busy(()=>previewStatement());$('#pngStatement').onclick=()=>busy(downloadSelectedStatement);
+document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.tab)tab(b.dataset.tab);if(b.hasAttribute('data-close'))$('#dialog').close();if(b.dataset.statement){$('#statementCamp').value='';$('#statementWave').value='';$('#statementSearch').value='';state.driver=b.dataset.statement;refreshStatementDrivers();renderStatement();renderActions();tab('statement');}if(b.dataset.driverSettings)openDriver(b.dataset.driverSettings);if(b.dataset.qtyDriver){$('#qtyCamp').value='';$('#qtyWave').value='';refreshQtyDriver();$('#qtyDriver').value=b.dataset.qtyDriver;$('#qtyFilter').value='';state.page=0;renderQty();tab('qty');}if(b.dataset.qtyPng)busy(()=>pngQuantity(b.dataset.qtyPng));if(b.dataset.qtyDownload)busy(()=>downloadQuantity(b.dataset.qtyDownload));if(b.dataset.statementPreview)busy(()=>previewStatement(b.dataset.statementPreview));if(b.dataset.dragonPreview)busy(()=>previewDragon(b.dataset.dragonPreview));if(b.dataset.statementDownload)busy(()=>downloadStatement(b.dataset.statementDownload));if(b.dataset.splitDriver)openDriverCalendar(b.dataset.splitDriver);if(b.hasAttribute('data-open-qty-calendar'))openDriverCalendar(qtyContext().active);if(b.dataset.qtyGroup!==undefined){const g=qtyGroups[Number(b.dataset.qtyGroup)];if(g)openAssignment({source_id:b.dataset.qtySource,date:g.date,driver_id:g.driver_id,target:'split'});}if(b.dataset.qtyDetail!==undefined)openQtyDetails(qtyGroups[Number(b.dataset.qtyDetail)]);if(b.hasAttribute('data-issue-driver'))b.dataset.issueDriver?openDriver(b.dataset.issueDriver):(/OWNER|ASSIGNMENT|UNASSIGNED|HEROES|SPLIT/.test(b.dataset.issueCode||'')?openAssignment(b.dataset.issueCode==='UNMATCHED_OWNER'?{source_id:b.dataset.issueDetail}:null):openMonthSettings());if(b.dataset.rowRule)openAssignment(payload()?.details.find(x=>x.row_key===b.dataset.rowRule));if(b.dataset.editAssignment)openAssignment(null,state.data.assignments.find(x=>x.id===b.dataset.editAssignment));if(b.dataset.deleteAssignment&&confirm('귀속 규칙을 삭제할까요?'))busy(async()=>{await command('assignment_delete',{id:b.dataset.deleteAssignment});openAssignment();});if(b.hasAttribute('data-remove-cost'))b.closest('[data-cost-row]').remove();if(b.dataset.editTemplate)editTemplate(b.dataset.editTemplate);if(b.dataset.deleteTemplate&&confirm('기본 비용을 삭제할까요?'))busy(async()=>{await command('cost_master_delete',{id:b.dataset.deleteTemplate});openCosts();});});
+function deny(message){state.data=null;$('#app').hidden=true;$('#app').replaceChildren();$('#loadingGate').hidden=false;$('#gateTitle').textContent='접근할 수 없습니다.';$('#gateText').textContent=ERR[message]||message;$('#loginLink').hidden=false;if($('#dialog').open)$('#dialog').close();}
+async function init(){try{
+ const response=await fetch('/auth-config',{cache:'no-store'});cfg=await response.json();
+ if(!response.ok||!window.supabase||cfg.supabaseUrl!=='https://vgwyhdqofjzqfajtolaj.supabase.co'||!cfg.supabaseKey)throw new Error('로그인 설정을 확인할 수 없습니다.');
+ supa=window.supabase.createClient(cfg.supabaseUrl,cfg.supabaseKey,{auth:{persistSession:true,storage:sessionStorage,autoRefreshToken:true,detectSessionInUrl:true}});
+ const a=await api('/access');
+ if(a?.allowed===false||typeof a?.email!=='string'||!a.email.trim())throw new Error('PAYOUT_ACCESS_DENIED');
+ $('#viewer').textContent=a.email;$('#loadingGate').hidden=true;$('#app').hidden=false;
+ $('#month').value='';resetUnloadedMonth();
+ supa.auth.onAuthStateChange((event,session)=>{if(event==='SIGNED_OUT'||(event==='SIGNED_IN'&&session?.user?.email?.toLowerCase()!==a.email.toLowerCase()))deny('LOGIN_REQUIRED');});
+ }catch(e){deny(e.message||String(e));}}
+init();
+})();
+</script>
+<script src="/board-menu.js?v=20261209-payout-v1"></script>
+</body></html>
