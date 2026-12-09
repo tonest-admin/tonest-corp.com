@@ -10,7 +10,7 @@ CREATE TEMP TABLE route_pk_map ON COMMIT DROP AS SELECT id old_id, (SELECT coale
 ALTER TABLE public.tonest_route_subroutes DROP CONSTRAINT tonest_route_subroutes_route_info_id_fkey;
 ALTER TABLE public.tonest_route_subroutes ADD CONSTRAINT tonest_route_subroutes_route_info_id_fkey FOREIGN KEY(route_info_id) REFERENCES public.tonest_route_info(id) ON UPDATE CASCADE ON DELETE CASCADE;
 UPDATE public.tonest_route_info r SET id=m.new_id FROM route_pk_map m WHERE r.id=m.old_id;
-ALTER SEQUENCE public.tonest_route_info_local_id_seq INCREMENT BY 1 MINVALUE 1 NO MAXVALUE START WITH 1;
+ALTER SEQUENCE public.tonest_route_info_local_id_seq INCREMENT BY 1 MINVALUE 1 NO MAXVALUE START WITH 1 RESTART WITH 1;
 SELECT setval('public.tonest_route_info_local_id_seq', (SELECT max(id) FROM public.tonest_route_info),true);
 ALTER TABLE public.tonest_route_info ADD CONSTRAINT tonest_route_info_positive_id CHECK(id>0);
 COMMENT ON COLUMN public.tonest_route_info.id IS 'Independent TO:NEST positive bigint PK; external MAROOWELL ID is separate';
