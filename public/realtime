@@ -232,7 +232,7 @@ function openMetaModal(){$("metaModalBackdrop").classList.add("open");$("metaMod
 async function closeMetaModal(){$("metaModalBackdrop").classList.remove("open");$("metaModalBackdrop").setAttribute("aria-hidden","true");$("metaFrame").removeAttribute("srcdoc");$("metaFrame").src="about:blank";await loadCollectorState();await queryAll()}
 function bind(){$("logoutBtn").onclick=logout;$("queryBtn").onclick=queryAll;$("collectorBtn").onclick=collectorClick;$("collectorToggleBtn").onclick=toggleCollector;$("collectNowBtn").onclick=collectNow;$("metaLoginBtn").onclick=openMetaModal;document.querySelectorAll(".waveBtn").forEach(b=>b.onclick=()=>{S.wave=b.dataset.wave;document.querySelectorAll(".waveBtn").forEach(x=>x.classList.toggle("active",x===b));S.camps=buildCamps();S.selected.clear();renderAll()});document.querySelectorAll(".autoBtn").forEach(b=>b.onclick=()=>{S.auto=Number(b.dataset.min||0);restartAuto();setStatus(S.auto?`자동 새로고침 ${S.auto}분 간격으로 설정했습니다.`:"자동 새로고침을 껐습니다.")});document.querySelectorAll("[data-copy-section]").forEach(b=>b.onclick=()=>copySection(b.dataset.copySection,b.dataset.copyName,b));document.addEventListener("keydown",e=>{if(e.key==="Escape"&&S.selected.size){S.selected.clear();renderCamps();renderDrivers()}else if(e.key==="Escape"&&$("metaModalBackdrop").classList.contains("open"))closeMetaModal()});$("metaModalClose").onclick=closeMetaModal;$("metaModalBackdrop").onclick=e=>{if(e.target===$("metaModalBackdrop"))closeMetaModal()};$("metaStartLoginBtn").onclick=()=>metaAction("/login-send-code",true);$("metaTestBtn").onclick=()=>metaAction("/test-db");$("metaFrameBlankBtn").onclick=()=>{$("metaFrame").src="about:blank"}}
 async function boot(){bind();try{if(!(await auth()))return;await queryAll();restartAuto()}catch(e){console.error(e);$("userPill").className="pill err user";$("userPill").textContent="접근 불가";setStatus(esc(e?.message||String(e)),true);$("queryBtn").disabled=true}}
-const UI_VERSION='2026-10-10-chunwoo-all-batch-v5';
+const UI_VERSION='2026-12-09-identity-v3';
 const stableKey=v=>String(v??'').trim().toLowerCase();
 function doneAt(r){
   const expected=r.wave==='WAVE1'?3:2,round=Number(r.current_round||r.actual_rounds||1);
@@ -246,12 +246,14 @@ function latestSuccessfulSnapshotRows(rows,batches){
   const byBatch=new Map((batches||[]).map(b=>[b.id,b]));
   return (rows||[]).filter(r=>{
     const b=byBatch.get(r.batch_id);
-    if(!b||b.status==='finalized'||!['collecting','completion_candidate'].includes(b.status)||b.last_error||!b.last_polled_at)return true;
-    const seen=parseKst(r.last_seen_at),polled=parseKst(b.last_polled_at);
+    if(!b)return true;
+    const snapshot=b.last_successful_snapshot_at||(!b.last_error?b.last_polled_at:null);
+    if(!snapshot)return true;
+    const seen=parseKst(r.last_seen_at),polled=parseKst(snapshot);
     if(!seen||!polled)return true;
     if(seen.getTime()>=polled.getTime()-15000)return true;
     const completed=parseKst(r.work_completed_at);
-    return !!completed&&Date.now()-completed.getTime()<3600000;
+    return !!completed&&(!!r.driver_pk||!!r.coupang_id)&&Date.now()-completed.getTime()<3600000;
   });
 }
 function dedupeRows(rows){
@@ -369,7 +371,7 @@ async function queryAll(){
     if(S.schema?.ready===false){setStatus(esc(schemaText(S.schema)),true);return;}
     const activeStatuses=['collecting','completion_candidate','overdue','error','paused'];
     const dates=uniq([activeDate('WAVE1'),activeDate('WAVE2')]);
-    const rawBatches=(await readAll('meta_realtime_batch','id,schedule_date,meta_work_date,camp_code,camp_name,wave,status,worker_count,last_polled_at,next_poll_at,last_error,work_completed_at,visible_until,expected_rounds,metrics_status,metrics_close_at,metrics_closed_at,finalized_at,updated_at',q=>q.in('status',[...activeStatuses,'finalized']).in('schedule_date',dates))).filter(batchCurrent);
+    const rawBatches=(await readAll('meta_realtime_batch','id,schedule_date,meta_work_date,camp_code,camp_name,wave,status,worker_count,last_polled_at,last_successful_snapshot_at,unresolved_identity_count,next_poll_at,last_error,work_completed_at,visible_until,expected_rounds,metrics_status,metrics_close_at,metrics_closed_at,finalized_at,updated_at',q=>q.in('status',[...activeStatuses,'finalized']).in('schedule_date',dates))).filter(batchCurrent);
     // CHUNWOO-style __ALL__: preserve old per-camp snapshots until the new
     // aggregate has actually collected workers. Never double count both.
     const aggregatedReady=new Set(rawBatches.filter(b=>b.camp_code==='__ALL__' && b.last_polled_at && Number(b.worker_count)>0)

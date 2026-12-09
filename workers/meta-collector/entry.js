@@ -710,12 +710,21 @@ async function storeFreshRows(env, batch, schedule, directory, freshResponse, co
   }
   const unique=new Map();for(const r of out){const old=unique.get(r.meta_worker_key);if(!old||r.delivery_total>=old.delivery_total)unique.set(r.meta_worker_key,r);}
   const rows=[...unique.values()];
-  if(rows.length)await sbUpsert(env,'meta_realtime_fresh_current',rows,'batch_id,meta_worker_key');
+  // Persist with the main snapshot in one transaction.
   // Preserve fresh snapshots until finalization, including workers omitted from later polls.
   return rows;
 }
 
-async function processBatch(env, cookies, batch, directory) {
+// Match anonymous records only against the immediately preceding successful poll.
+// Require mutually unique route overlap and nondecreasing completed count.
+function anonymousTrack(src, camp, routes, previous, incoming, used, at, snapshotAt){
+  const base=new Set(routes), d=deliveryMetric(src.deliverySummary||{});
+  const overlap=(a,b)=>a.filter(x=>b.has(x)).length;
+  const candidates=previous.filter(p=>p.camp_code===camp&&!p.driver_pk&&!p.coupang_id&&!p.driver_name&&!used.has(p.meta_worker_key)&&Math.abs(tsMs(p.last_seen_at)-tsMs(snapshotAt))<=15000&&tsMs(at)-tsMs(p.last_seen_at)<=600000&&Number(p.delivery_completed||0)<=d.completed&&overlap(p.actual_routes||[],base)>0);
+  const safe=candidates.filter(p=>incoming.filter(q=>q.camp===camp&&overlap(p.actual_routes||[],new Set(q.routes))>0).length===1);
+  return safe.length===1?safe[0]:null;
+}
+async function processBatch(env, cookies, batch, directory, lockToken) {
   await assertCollecting(env);
   const aggregate=batch.camp_code==='__ALL__';
   const codes=aggregate?uniq(batch.meta_camp_codes||[]):metaCampCandidates(batch.meta_camp_codes?.length?batch.meta_camp_codes:[batch.camp_code]);
@@ -740,6 +749,9 @@ async function processBatch(env, cookies, batch, directory) {
   const byKey = new Map();
   const now = nowIso();
   const expRounds = expectedRounds(batch);
+  const snapshotAt=batch.last_successful_snapshot_at||batch.last_polled_at;
+  const used=new Set();
+  const incoming=metaRows.map(src=>({camp:resolveSourceCamp(src,mapIndex,aggregate).code,routes:uniq((src?.workerInfo?.workSubRoutes||[]).map(normRoute))}));
 
   for (const src of metaRows) {
     const resolved=resolveSourceCamp(src,mapIndex,aggregate);
@@ -763,10 +775,16 @@ async function processBatch(env, cookies, batch, directory) {
     const driverPk = matched[0]?.driver_pk != null
       ? Number(matched[0].driver_pk)
       : resolveDriverPk(directory, realCid, mappedName, resolved.name, batch.wave);
-    const key = aggregate
+    let key = aggregate
       ? 'camp:'+resolved.code+'|'+driverIdentity(driverPk, realCid, mappedName, workerKey(src))
       : driverIdentity(driverPk, realCid, mappedName, workerKey(src));
-    const prev = prevMap.get(key);
+    let prev=prevMap.get(key);
+    if(!driverPk&&!realCid&&!mappedName&&workerKey(src).startsWith('fallback:')){
+      prev=anonymousTrack(src,resolved.code,actualRoutes,prevRows,incoming,used,now,snapshotAt);
+      key=prev?.meta_worker_key||(aggregate?'camp:'+resolved.code+'|':'')+'anon:'+crypto.randomUUID();
+    }
+    if(used.has(key))throw Error('Ambiguous duplicate worker identity');
+    used.add(key);
     const accountType = text(matched[0]?.driver_account_type || w.workerAccountType || w.accountType) || null;
 
     const d = deliveryMetric(src?.deliverySummary || {});
@@ -880,6 +898,7 @@ async function processBatch(env, cookies, batch, directory) {
       share: routeAlerts.length > 0,
       raw_payload: {
         main: src,
+        tracking_version: 3,
         route_alerts: routeAlerts,
         share_candidate: routeAlerts.length > 0,
         collected_at: now,
@@ -913,19 +932,20 @@ async function processBatch(env, cookies, batch, directory) {
   if(batch.wave==='WAVE2'&&fresh?.success){
     for(const r of rows){const fr=freshMap.get(r.meta_worker_key);for(const field of ['assigned','scanned','completed','impossible','pdd_miss','total','complete_rate'])r['fresh_delivery_'+field]=fr?.['delivery_'+field]??r['fresh_delivery_'+field]??0;}
   }
-  if(rows.length)await sbUpsert(env,'meta_realtime_current',rows,'batch_id,meta_worker_key');
+  if(!rows.length)throw Error(emptyWarning||'Empty snapshot');
+  const reconciled=await sbPost(env,'rpc/tn_commit_realtime_snapshot',{p_batch_id:batch.id,p_token:lockToken,p_seen_at:now,p_rows:rows,p_fresh:batch.wave==='WAVE2'?freshRows:null});
   // Stateful retention: preserve current until transactional finalization; no minute history writes.
 
   const stateRows = await sbGet(env,
     `meta_realtime_current?select=meta_worker_key,driver_pk,coupang_id,driver_name,work_completed_at,completion_method,current_round,round2_delivery_started_at,round3_delivery_started_at,scan_started_at,delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,return_pending,freshbag_pending&batch_id=eq.${batch.id}`
   ) || [];
-  const expected = aggregate ? [] : scheduledPeople(schedule);
+  const expected = scheduledPeople(schedule);
   const matched = expected.length
     ? expected.map(p => stateRows.find(r => currentMatchesPerson(r,p))).filter(Boolean)
     : stateRows;
 
   const activeRows=stateRows.filter(r=>r.scan_started_at||r.work_completed_at||['delivery_assigned','delivery_scanned','delivery_completed','delivery_impossible','delivery_pdd_miss','return_pending','freshbag_pending'].some(k=>Number(r[k]||0)>0));
-  const complete = rows.length>0 && activeRows.length>0 && matched.length>0
+  const complete = !Number(reconciled?.unresolved_identity_count||0) && rows.length>0 && activeRows.length>0 && matched.length>0
     && (expected.length===0 || matched.length===expected.length)
     && activeRows.every(r=>!!r.work_completed_at&&Number(r.current_round)>=expRounds&&!!r[expRounds===3?'round3_delivery_started_at':'round2_delivery_started_at'])
     && (expected.length===0||matched.every(r=>!!r.work_completed_at));
@@ -940,7 +960,9 @@ async function processBatch(env, cookies, batch, directory) {
   const stable = campComplete ? Number(batch.stable_complete_poll_count || 0) + 1 : 0;
   const inferred = matched.some(r => r.completion_method === "stale_tail_30m");
   const batchMethod = campComplete ? (inferred ? "stale_tail_30m" : (batch.completion_method || "exact_2poll")) : null;
-  const shouldFinalize = rows.length>0 && campComplete && stable>=2 && metricsCloseReached(batch);
+  const grace=tsMs(campWorkCompletedAt)+3600000;
+  const dayFloor=tsMs(batch.schedule_date+'T21:00:00');
+  const shouldFinalize=rows.length>0 && campComplete && stable>=2 && (metricsCloseReached(batch)||Date.now()>=(batch.wave==='WAVE1'?grace:Math.max(grace,dayFloor)));
 
   await sbPatch(env, `meta_realtime_batch?id=eq.${batch.id}`, {
     meta_camp_codes: codes,
@@ -1551,7 +1573,7 @@ function advanceProgress(prev, d, ret, fb, batch, now) {
     completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
 }
 
-const BUILD_VERSION='2026-12-07-retention-v2';
+const BUILD_VERSION='2026-12-09-identity-v3';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1709,7 +1731,7 @@ async function runCollectorOnce(env,force){
         claimed=await sbPost(env,'rpc/meta_claim_realtime_batch',{p_batch_id:batch.id,p_token:lockToken,p_lease_seconds:240});
         if(!claimed){results.push({wave:batch.wave,skipped:'collector_locked'});continue;}
         const directory=await loadDriverDirectory(env);
-        const value=await processBatch(env,cookies,batch,directory);
+        const value=await processBatch(env,cookies,batch,directory,lockToken);
         results.push(value);successes++;
       }catch(e){
         if(e.code==='COLLECTOR_PAUSED')return {ok:true,paused:true,at:nowIso(),results};
@@ -1855,6 +1877,8 @@ const worker={
         try {
           await sbPost(env,'rpc/tn_prune_finalized_realtime_history',{p_limit:5000});
         } catch(e){console.error('TONEST HISTORY PRUNE',e.message);}
+        try {await sbPost(env,'rpc/tn_archive_realtime_residuals',{p_limit:5000});}catch(e){console.error('TONEST RESIDUAL ARCHIVE',e.message);}
+        try {await sbPost(env,'rpc/tn_archive_legacy_final_duplicates',{p_limit:500});}catch(e){console.error('TONEST LEGACY EVIDENCE',e.message);}
         const state=await sessionState(env);
         if(!state?.cookie_bundle&&!state?.cookie_jar)return;
         const result=await maintainMetaSession(env);
