@@ -2935,7 +2935,7 @@
           messages.push("일부 건물만 확인된 잠정 집계입니다. 전체 확인이 끝나면 다시 갱신해주세요.");
         }
         if (building?.stale || building?.needsRefresh || building?.legacyCache) {
-          messages.push("마닷 저장값의 유효기간이 지났습니다. 마닷에서 갱신된 후 다시 조회하세요.");
+          messages.push("저장된 데이터의 유효기간이 지났습니다. 갱신 후 다시 조회하세요.");
         }
         const unresolved = Number(building?.parcelDiscovery?.unresolvedParcelBuildingCount || 0);
         if (unresolved > 0) messages.push(`건물 ${unresolved.toLocaleString("ko-KR")}개의 필지를 확인하지 못해 집계에서 빠졌습니다.`);
@@ -4034,7 +4034,7 @@
           state: force ? "queued" : "checking",
           message: force
             ? "마닷 최신 저장값을 조회합니다."
-            : "마닷 저장값을 확인하고 있습니다."
+            : "저장된 데이터를 확인하고 있습니다."
         });
         renderTerrainList();
 
@@ -4056,7 +4056,7 @@
           const r=await fetchWithTimeout(BUILDING_STATS_API_URL+"?zipcode="+encodeURIComponent(zip),{},20000);
           const data=await r.json();if(!r.ok||!data.ok)throw Error(data.error||data.message||"조회 실패");
           if(!state.selectedZips.has(zip))return;
-          if(!data.found){state.buildingStatsByZip.delete(zip);state.buildingStatusByZip.set(zip,{state:"empty",message:"미분석 · 마닷 저장값 없음"});}
+          if(!data.found){state.buildingStatsByZip.delete(zip);state.buildingStatusByZip.set(zip,{state:"empty",message:"미분석 / 데이터 없음"});}
           else{state.buildingStatsByZip.set(zip,{...data.buildingStats,cached:true,cacheAvailable:true,stale:data.stale===true,cacheExpiresAt:data.cacheExpiresAt});state.buildingStatusByZip.set(zip,{state:"ready"});}
         }catch(e){if(state.selectedZips.has(zip))state.buildingStatusByZip.set(zip,{state:"error",message:String(e.message||e)});}finally{renderTerrainList();}
       }
@@ -4227,7 +4227,7 @@
               ${qualityMessages.length ? `<div class="buildingStatsQuality warn">${qualityMessages.map(escapeTerrainHtml).join("<br>")}</div>` : ""}
               <div class="terrainCompactMeta">분석 ${escapeTerrainHtml(calculatedText)}</div>`;
           } else {
-            buildingHtml = '<div class="buildingStatsMessage">미분석 · 마닷 저장값 없음</div>';
+            buildingHtml = '<div class="buildingStatsMessage">미분석 / 데이터 없음</div>';
           }
 
           return `
