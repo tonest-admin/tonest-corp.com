@@ -28,7 +28,7 @@ test("all asynchronous routes catch authentication errors as HTTP 401 with CORS"
 test("health endpoint remains available and /me sends 401",async()=>{
   const health=await worker.fetch(req("/health"),{});
   assert.equal(health.status,200);
-  assert.equal((await health.json()).service,"tonest-route-info-v4-unified-pk");
+  assert.equal((await health.json()).service,"tonest-route-info-v5-independent-pk");
   const me=await worker.fetch(req("/me"),{});
   assert.equal(me.status,401);
   assert.equal(me.headers.get("Access-Control-Allow-Origin"),ORIGIN);
