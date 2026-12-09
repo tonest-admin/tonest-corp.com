@@ -4,7 +4,7 @@
   if (window.__TONEST_BOARD_MENU_INIT__) return;
   window.__TONEST_BOARD_MENU_INIT__ = true;
 
-  const BUILD = "20261111-schedule-source-v1";
+  const BUILD = "20261209-account-upload-v1";
 
   const PAGES = [
     { key:"home", label:"Home", path:"/home", desc:"투네스트 운영 홈" },
@@ -14,6 +14,7 @@
     { key:"coupang_camp", label:"쿠팡 캠프 조회", path:"/coupang_camp", desc:"공용 캠프 · 본캠프 · 수신 SH · 채번 링크 관리" },
     { key:"route_info", label:"라우트 정보", path:"/route_info", desc:"TO:NEST 라우트 · 단가 · 서서브 정보 · 지도 연결 관리" },
     { key:"coupang_route_map", label:"쿠팡 라우트 지도", path:"/coupang_route_map", desc:"공용 라우트 · 폴리곤 · 입차지 조회 및 통합 수정" },
+    { key:"account_upload", label:"정산 업로드", path:"/tonest_account_upload", desc:"정산서 등록 · 금액 오류 검증 · 수정본 비교", restricted:true },
     { key:"admin_access", label:"계정 · 권한 관리", path:"/admin_access", desc:"가입 승인 · 역할 · 메일 인증 관리", restricted:true }
   ];
 
