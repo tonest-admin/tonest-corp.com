@@ -1,4 +1,5 @@
 import scheduleWorker from "../schedule-api/worker.js";
+import { loadNativeRealtime } from "./native-realtime.js";
 
 /**
  * TO:NEST route-info Worker v5 - independent PK
@@ -779,6 +780,23 @@ export default {
       if (path === "/me" && request.method === "GET") {
         const auth = await requireUser(request, env, false);
         return json(request, { profile: auth.profile, canEdit: auth.canEdit });
+      }
+      if (path === "/native-realtime" && request.method === "GET") {
+        await requireUser(request,env,true);
+        const token=bearer(request),key=publicKeys(env)[0];
+        const read=async(table,select,filters,order="id")=>{
+          const rows=[];
+          for(let offset=0;offset<100000;offset+=1000){
+            const p=new URLSearchParams({select,...filters,order:order+".asc",limit:"1000",offset:String(offset)});
+            const response=await fetch(supabaseBase(env)+"/rest/v1/"+table+"?"+p,{headers:{apikey:key,Authorization:"Bearer "+token,Accept:"application/json"},redirect:"error"});
+            if(!response.ok)throw httpError(response.status,"실시간 데이터 조회 실패 ("+table+")");
+            const page=await response.json();
+            if(!Array.isArray(page))throw httpError(502,"실시간 데이터 응답 오류");
+            rows.push(...page);if(page.length<1000)return rows;
+          }
+          throw httpError(413,"실시간 조회 범위 초과");
+        };
+        return json(request,await loadNativeRealtime(read));
       }
       if (path === "/native-map" && request.method === "GET") return await nativeMap(request,env,url);
       if (path === "/camps" && request.method === "GET") return await listArrivalCamps(request,env);
