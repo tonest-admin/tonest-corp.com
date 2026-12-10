@@ -558,6 +558,81 @@ async function syncTonestCamps(env){
   if(!camp) throw new Error(error);
   return {status,camps:camp,subsubroutes:route,warning:error};
 }
+const nativeKey=value=>text(value).toUpperCase().replace(/[^0-9A-Z가-힣]/g,"");
+const nativeLocation=value=>nativeKey(value).replace(/MOBILE|CAMP/g,"").replace(/MB$/,"");
+async function nativeArrival(request,env,url){
+  await requireAccess(request,env,false);
+  const camp=text(url.searchParams.get("camp")),wave=text(url.searchParams.get("wave"));
+  const codes=[...new Set(text(url.searchParams.get("routes")).split(",").map(nativeKey).filter(Boolean))];
+  if(!camp||camp.length>80||!["WAVE1","WAVE2"].includes(wave)||!codes.length||codes.length>50||codes.some(x=>x.length>32))throw httpError(400,"입차 캠프와 라우트를 확인해주세요.");
+  const p=new URLSearchParams({select:"camp,route_code,wave,arrival_camp_id,delivery_location_name,delivery_location_address",camp:"eq."+camp,is_active:"eq.true",limit:"1000"});
+  const catalog=await mirrorFetch(env,"tonest_route_info",{query:"?"+p});
+  const campRows=await mirrorFetch(env,"camps_mirror",{query:"?select=source_payload&limit=1000"});
+  const relevant=campRows.map(r=>r.source_payload).filter(r=>r&&nativeKey(r.camp)===nativeKey(camp));
+  const found=new Map(),missing=[];
+  for(const route of codes){
+    const matches=catalog.filter(row=>{
+      const key=nativeKey(row.route_code);
+      return key&&(route===key||route.startsWith(key)||key.startsWith(route))&&(!row.wave||row.wave===wave);
+    });
+    const exact=matches.filter(row=>nativeKey(row.route_code)===route);
+    const candidates=exact.length?exact:matches;
+    if(!candidates.length){missing.push(route);continue;}
+    for(const row of candidates){
+      const selectedId=Number(row.arrival_camp_id)||0;
+      const location=nativeLocation(row.delivery_location_name);
+      const options=selectedId?relevant.filter(item=>Number(item.id)===selectedId):location?relevant.filter(item=>nativeLocation(item.mb_camp)===location):relevant.filter(item=>!text(item.mb_camp)||nativeKey(item.mb_camp)==="본캠프");
+      if(options.length!==1){missing.push(route);continue;}
+      const item=options[0],id=Number(item.id);
+      if(!Number.isSafeInteger(id)||id<=0){missing.push(route);continue;}
+      const entry=found.get(id)||{id,camp:text(item.camp),mb_camp:text(item.mb_camp),code:text(item.code),address:text(item.address),latitude:item.latitude,longitude:item.longitude,routes:[]};
+      if(!entry.routes.includes(route))entry.routes.push(route);
+      found.set(id,entry);
+    }
+  }
+  if(missing.length)throw httpError(422,"입차지가 미등록이거나 모호한 라우트: "+[...new Set(missing)].join(", "));
+  const rows=[...found.values()];
+  if(url.searchParams.get("geocode")==="1"){
+    for(const row of rows){
+      const lat=Number(row.latitude),lon=Number(row.longitude);
+      if(row.latitude!=null&&row.longitude!=null&&lat>=33&&lat<=39&&lon>=124&&lon<=132)continue;
+      row.latitude=null;row.longitude=null;
+      if(!row.address||!kakaoRestKey(env))continue;
+      const geo=new URL("https://dapi.kakao.com/v2/local/search/address.json");
+      geo.searchParams.set("query",row.address);
+      try{
+        const res=await fetch(geo,{headers:{Authorization:"KakaoAK "+kakaoRestKey(env)},redirect:"error",signal:AbortSignal.timeout(10000)});
+        if(!res.ok)continue;
+        const docs=(await res.json()).documents||[];
+        const exact=docs.filter(d=>[d.address_name,d.road_address?.address_name,d.address?.address_name].some(a=>nativeKey(a)===nativeKey(row.address)));
+        const match=exact.length===1?exact[0]:docs.length===1?docs[0]:null;
+        const y=Number(match?.y),x=Number(match?.x);
+        if(Number.isFinite(y)&&Number.isFinite(x)&&y>=33&&y<=39&&x>=124&&x<=132){row.latitude=y;row.longitude=x;}
+      }catch(_){}
+    }
+  }
+  return json(request,{rows});
+}
+
+async function nativeRouteBuildings(request,env,url){
+  const {profile}=await requireAccess(request,env,false);
+  const routeId=Number(url.searchParams.get("route_id")),offset=Number(url.searchParams.get("offset")||0),limit=Number(url.searchParams.get("limit")||200);
+  if(!Number.isSafeInteger(routeId)||routeId<=0||!Number.isSafeInteger(offset)||offset<0||offset>16000||!Number.isSafeInteger(limit)||limit<1||limit>200)throw httpError(400,"Invalid building query");
+  const global=url.searchParams.get("global")==="1";
+  if(global&&!WRITE_ROLES.has(profile.role))throw httpError(403,"팀장 이상 전용 기능입니다.");
+  if(!global){
+    const p=new URLSearchParams({select:"id",maroowell_subsubroute_id:"eq."+routeId,is_active:"eq.true",limit:"1"});
+    const rows=await mirrorFetch(env,"tonest_route_info",{query:"?"+p});
+    if(!rows.length)throw httpError(403,"투네스트 등록 라우트만 조회할 수 있습니다.");
+  }
+  const key=maroApiKey(env);
+  if(!key)throw httpError(503,"건물 API 설정이 없습니다.");
+  const target=maroBase(env)+"/api/v1/buildings/route?route_id="+routeId+"&offset="+offset+"&limit="+limit;
+  const res=await fetch(target,{headers:{"X-API-Key":key},redirect:"manual",signal:AbortSignal.timeout(45000)});
+  if(res.status>=300&&res.status<400)throw httpError(502,"건물 API 이동 응답");
+  return new Response(await res.text(),{status:res.status,headers:{...corsHeaders(request),"Content-Type":"application/json","Cache-Control":"no-store"}});
+}
+
 async function localCamps(request,env,url){
   const records=await mirrorFetch(env,"camps_mirror",{
     query:"?select=source_payload&order=source_updated_at.desc.nullslast,source_id.desc&limit=1000"
@@ -668,6 +743,8 @@ export default {
           throw httpError(502,"Mirror verification incomplete");
         return json(request,{ok:true,mirrorSynced:true,mirror});
       }
+      if (path === "/native/arrival" && request.method === "GET") return await nativeArrival(request,env,url);
+      if (path === "/native/route-buildings" && request.method === "GET") return await nativeRouteBuildings(request,env,url);
       if (path === "/camps" && request.method === "GET") {
         await requireAccess(request,env,false);
         return localCamps(request,env,url);

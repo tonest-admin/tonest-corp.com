@@ -567,6 +567,29 @@ async function enrichHasPolygon(env, rows) {
   return rows || [];
 }
 
+async function nativeMap(request,env,url){
+  await requireUser(request,env,false);
+  const camp=clean(url.searchParams.get("camp")),wave=clean(url.searchParams.get("wave"));
+  const codes=[...new Set(clean(url.searchParams.get("codes")).split(",").map(code).filter(Boolean))];
+  if(!camp||camp.length>80||!codes.length||codes.length>50||codes.some(c=>!/^[0-9A-Z가-힣_-]{1,32}$/.test(c))||(wave&&!["WAVE1","WAVE2"].includes(wave)))throw httpError(400,"캠프와 라우트를 확인해주세요.");
+  const p=new URLSearchParams({select:"id,camp,route_code,wave,maroowell_subsubroute_id",camp:"eq."+camp,is_active:"eq.true",limit:"1000"});
+  const local=await tnFetch(env,"/rest/v1/"+TABLE+"?"+p,{method:"GET"});
+  const selected=(Array.isArray(local)?local:[]).filter(r=>(!wave||!r.wave||r.wave===wave)&&codes.some(c=>code(r.route_code).startsWith(c)));
+  const ids=[...new Set(selected.map(r=>Number(r.maroowell_subsubroute_id)).filter(id=>Number.isSafeInteger(id)&&id>0))];
+  if(!ids.length)return json(request,{rows:[],count:0});
+  const query=new URLSearchParams({select:"id,full_code,code,camp,polygon_wgs84,is_active",id:"in.("+ids.join(",")+")"});
+  const linked=await mwFetch(env,"/rest/v1/"+MW_ROUTE_TABLE+"?"+query,{method:"GET"});
+  const byId=new Map((Array.isArray(linked)?linked:[]).map(r=>[Number(r.id),r]));
+  const seen=new Set(),rows=[];
+  for(const row of selected){
+    const shape=byId.get(Number(row.maroowell_subsubroute_id));
+    if(!shape||shape.is_active===false||!shape.polygon_wgs84||seen.has(Number(shape.id)))continue;
+    seen.add(Number(shape.id));
+    rows.push({id:shape.id,local_route_id:row.id,camp:row.camp,route_code:row.route_code,full_code:shape.full_code||shape.code||row.route_code,polygon_wgs84:shape.polygon_wgs84});
+  }
+  return json(request,{rows,count:rows.length});
+}
+
 async function listRoutes(request, env, url) {
   await requireUser(request, env, false);
   const includeInactive = clean(url.searchParams.get("include_inactive")) === "1";
@@ -757,6 +780,7 @@ export default {
         const auth = await requireUser(request, env, false);
         return json(request, { profile: auth.profile, canEdit: auth.canEdit });
       }
+      if (path === "/native-map" && request.method === "GET") return await nativeMap(request,env,url);
       if (path === "/camps" && request.method === "GET") return await listArrivalCamps(request,env);
       if (path === "/routes") {
         if (request.method === "GET") return await listRoutes(request, env, url);
