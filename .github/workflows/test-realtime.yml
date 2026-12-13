@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'workers/meta-collector/**'
+      - 'tests/realtime-fresh-snapshot.test.mjs'
       - '.github/workflows/test-realtime.yml'
   workflow_dispatch:
 permissions:
@@ -23,7 +24,7 @@ jobs:
       - name: Syntax check deployed backend
         run: |
           node --check workers/meta-collector/entry.js
-          node --test tests/realtime-retention.test.mjs
+          node --test tests/realtime-retention.test.mjs tests/realtime-fresh-snapshot.test.mjs
       - name: Deploy META worker with existing secrets
         uses: cloudflare/wrangler-action@v3
         with:
@@ -37,7 +38,7 @@ jobs:
           python - <<'PYVERIFY'
           import json, urllib.request, time
           url='https://meta-direct-poc.tonest-admin.workers.dev/health'
-          expected='2026-12-09-identity-v3'
+          expected='2026-12-13-fresh-snapshot-v1'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(url, timeout=20) as response:

@@ -664,7 +664,7 @@ function metricsCloseReached(batch){
 
 
 
-async function storeFreshRows(env, batch, schedule, directory, freshResponse, collectedAt, campIndexMap) {
+async function storeFreshRows(env, batch, schedule, directory, freshResponse, collectedAt, campIndexMap, ambiguousKeys = new Set()) {
   if (batch.wave !== "WAVE2" || !freshResponse?.success) return [];
   const out = [];
   for (const src of metaContent(freshResponse.body)) {
@@ -708,11 +708,47 @@ async function storeFreshRows(env, batch, schedule, directory, freshResponse, co
       updated_at: collectedAt
     });
   }
-  const unique=new Map();for(const r of out){const old=unique.get(r.meta_worker_key);if(!old||r.delivery_total>=old.delivery_total)unique.set(r.meta_worker_key,r);}
+  const unique=new Map();for(const r of out){const old=unique.get(r.meta_worker_key);if(old)ambiguousKeys.add(r.meta_worker_key);if(!old||r.delivery_total>=old.delivery_total)unique.set(r.meta_worker_key,r);}
   const rows=[...unique.values()];
   // Persist with the main snapshot in one transaction.
   // Preserve fresh snapshots until finalization, including workers omitted from later polls.
   return rows;
+}
+
+// Link the two views of the SAME META poll. An anonymous main worker has a
+// stable track key (anon:...), whereas its fresh 20:00 view uses a route-based
+// fallback key. Fresh routes can be a strict subset of all delivery routes.
+// Never infer a person's identity; only align mutually unique snapshot rows.
+function alignFreshSnapshot(rows, freshRows, ambiguousKeys = new Set()) {
+  const anonymous = r => r.driver_pk == null && !text(r.coupang_id) && !text(r.driver_name);
+  const sameScope = (a,b) => a.wave === "WAVE2" && b.wave === a.wave &&
+    !!a.batch_id && a.batch_id === b.batch_id &&
+    !!a.schedule_date && a.schedule_date === b.schedule_date &&
+    !!a.meta_work_date && a.meta_work_date === b.meta_work_date &&
+    !!a.camp_code && a.camp_code !== "META_UNMAPPED" && a.camp_code === b.camp_code &&
+    !!a.last_seen_at && a.last_seen_at === b.last_seen_at;
+  const routes = xs => {
+    if (!Array.isArray(xs) || !xs.length) return null;
+    const normalized = uniq(xs.map(normRoute));
+    return normalized.length && normalized.every(x => /^\d{3}[A-Z]\d{2}$/.test(x)) ? new Set(normalized) : null;
+  };
+  const mainRoutes = rows.map(r => routes(r.actual_routes));
+  const freshRoutes = freshRows.map(f => routes(f.raw_payload?.workerInfo?.workSubRoutes));
+  const byFresh = freshRows.map((f,i) => rows.flatMap((r,j) =>
+    sameScope(r,f) && mainRoutes[j] && freshRoutes[i] &&
+    [...freshRoutes[i]].every(code => mainRoutes[j].has(code)) ? [j] : []));
+  const byMain = rows.map((_,j) => byFresh.flatMap((js,i)=>js.includes(j)?[i]:[]));
+  const mainKeys = new Set(rows.map(r=>r.meta_worker_key));
+  const freshKeys = new Set(freshRows.map(f=>f.meta_worker_key));
+  return freshRows.map((f,i)=>{
+    // An exact stable identifier is authoritative; keep its original key.
+    if(mainKeys.has(f.meta_worker_key)||ambiguousKeys.has(f.meta_worker_key))return f;
+    if(!anonymous(f)||!/(^|\|)fallback:/.test(text(f.meta_worker_key))||byFresh[i].length!==1)return f;
+    const j=byFresh[i][0],r=rows[j];
+    if(byMain[j].length!==1||!anonymous(r)||!/(^|\|)anon:/.test(text(r.meta_worker_key))||
+      freshKeys.has(r.meta_worker_key))return f;
+    return {...f,meta_worker_key:r.meta_worker_key};
+  });
 }
 
 // Match anonymous records only against the immediately preceding successful poll.
@@ -927,7 +963,9 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
     ? 'META_EMPTY_WORKERS: META returned 0 worker rows; check camp codes ('+codes.slice(0,6).join(',')+') and META workDate '+batch.meta_work_date
     : null;
   await assertCollecting(env);
-  const freshRows=await storeFreshRows(env,batch,schedule,directory,fresh,now,mapIndex);
+  const ambiguousFreshKeys=new Set();
+  const collectedFreshRows=await storeFreshRows(env,batch,schedule,directory,fresh,now,mapIndex,ambiguousFreshKeys);
+  const freshRows=alignFreshSnapshot(rows,collectedFreshRows,ambiguousFreshKeys);
   const freshMap=new Map(freshRows.map(r=>[r.meta_worker_key,r]));
   if(batch.wave==='WAVE2'&&fresh?.success){
     for(const r of rows){const fr=freshMap.get(r.meta_worker_key);for(const field of ['assigned','scanned','completed','impossible','pdd_miss','total','complete_rate'])r['fresh_delivery_'+field]=fr?.['delivery_'+field]??r['fresh_delivery_'+field]??0;}
@@ -1573,7 +1611,7 @@ function advanceProgress(prev, d, ret, fb, batch, now) {
     completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
 }
 
-const BUILD_VERSION='2026-12-09-identity-v3';
+const BUILD_VERSION='2026-12-13-fresh-snapshot-v1';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
