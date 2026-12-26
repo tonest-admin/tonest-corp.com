@@ -1213,6 +1213,47 @@
   <link rel="stylesheet" href="/tn-schedule-font.css?v=20261111" />
 
 <style id="mw-schedule-readable-font">body,button,input,select,textarea,table,td{font-weight:500!important;-webkit-font-smoothing:antialiased!important}th,.brandText h1,.boardTitle h2,strong,b{font-weight:750!important}.brandText p,.field label,.metaLine,.weekHint{font-weight:500!important}</style>
+  <style>
+    #btnExcelUpload{background:linear-gradient(#0e849d,#0e7490)!important;border-color:#0e7490!important;
+      color:white!important;box-shadow:0 6px 14px #0e749022!important;gap:5px}
+    #btnExcelUpload:hover{filter:brightness(1.08)}
+    #selectedCellPill{background:#e0e7ff;color:#3730a3;border-color:#a5b4fc}
+    #selectedCellPill[hidden],#importWarning[hidden]{display:none!important}
+    #tableHost .cellEdit.pickedCell{box-shadow:inset 0 0 0 2px #4f46e5,inset 0 0 0 100px #6366f114!important}
+    #tableHost .cellEdit.pickedCell:focus{box-shadow:inset 0 0 0 3px #3730a3,inset 0 0 0 100px #6366f11c!important}
+    #suggestBox.pickingCells{visibility:hidden!important;pointer-events:none!important}
+    #excelPreview{width:min(670px,94vw);max-height:90dvh;border-radius:18px;border:1px solid #d8e0ee;padding:0;
+      box-shadow:0 18px 68px #0f172a35;color:#0f172a;background:#fff;margin:auto;font-size:14px;overflow:auto}
+    #excelPreview::backdrop{background:#0f172a5c}
+    #excelPreview header,#excelPreview footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:16px 20px}
+    #excelPreview header{border-bottom:1px solid #e2e8f0}
+    #excelPreview h3{margin:0;font-size:18px;white-space:nowrap}
+    #importName{font-size:12px;color:#52627b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    #importSummary{padding:14px 20px;white-space:pre-line;line-height:1.8;color:#1e3a5f;overflow-wrap:anywhere}
+    #importSummary.error{background:#fff1f2;color:#be123c}
+    #importDetails{max-height:40dvh;overflow:auto;overscroll-behavior:contain}
+    .importRow{display:grid;grid-template-columns:42px 1fr 1fr;gap:8px;align-items:center;padding:10px 20px;border-top:1px solid #edf2f7;font-size:13px;overflow-wrap:anywhere}
+    .importRow b{border-radius:6px;color:#036858;background:#dcfce7;padding:4px;text-align:center;font-size:12px}
+    .importRow[data-kind="교체"] b{color:#92400e;background:#fef3c7}
+    .importRow[data-kind="해제"] b{color:#be123c;background:#ffe4e6}
+    #importWarning{display:flex;align-items:center;padding:12px 20px;gap:8px;font-size:13px;color:#92400e;background:#fffbeb}
+    #importConfirm{width:16px;height:16px;margin:0}
+    #excelPreview footer{border-top:1px solid #e2e8f0;flex-wrap:wrap;justify-content:flex-end;gap:8px}
+    #excelPreview footer p{flex:1 1 240px;margin:0;color:#475569;font-size:12px;line-height:1.6;word-break:keep-all}
+    .importActions{display:contents}
+    @media(min-width:1181px) and (max-width:1770px){
+      #toolbar.toolbar{grid-template-columns:320px 82px 220px 160px 145px 1fr!important}
+      #toolbar .toolbarActions{grid-column:2/-1!important;min-width:0!important}
+    }
+    @media(max-width:1180px){
+      #toolbar .importActions{display:grid;grid-template-columns:1fr 1fr;gap:8px;grid-column:1/-1}
+    }
+    @media(max-width:540px){
+      .importRow{grid-template-columns:42px 1fr;padding:10px 14px;gap:4px 9px}
+      .importRow b{grid-row:span 2}
+      #excelPreview footer p{flex-basis:100%}
+    }
+  </style>
 </head>
 
 <body>
@@ -1291,13 +1332,20 @@
         <button id="btnExportMeta" class="btn excel" type="button">📊 엑셀 생성</button>
         <button id="btnMetaUpload" class="btn ok" type="button">🚀 메타어드민 전송</button>
         <button id="btnCopyImage" class="btn warn" type="button">이미지 복사</button>
-        <button id="btnReset" class="btn" type="button">초기화</button>
+        <div class="importActions">
+          <button id="btnReset" class="btn" type="button">초기화</button>
+          <button id="btnExcelUpload" class="btn" type="button" title="META 양식의 .xlsx 파일을 스케줄로 가져오기">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V3m-5 5 5-5 5 5M4 15v5h16v-5"/></svg>엑셀 업로드
+          </button>
+        </div>
+        <input id="excelUploadFile" type="file" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden />
       </div>
 
       <div class="metaLine">
         <span id="statePill" class="pill ok">READY</span>
         <span id="weekPill" class="pill">-</span>
         <span id="rowPill" class="pill">라우트 0</span>
+        <span id="selectedCellPill" class="pill" aria-live="polite" hidden></span>
         <span id="dirtyPill" class="pill">미저장 0</span>
         <span id="apiPill" class="pill ok">API</span>
         <span id="statusText">캠프와 주/야를 선택하고 불러오기를 누르세요.</span>
@@ -1324,6 +1372,17 @@
     </main>
   </div>
 
+  <dialog id="excelPreview" aria-labelledby="importTitle">
+    <header><h3 id="importTitle">엑셀 업로드 미리보기</h3><span id="importName"></span></header>
+    <div id="importSummary" role="status"></div>
+    <div id="importDetails"></div>
+    <label id="importWarning" hidden><input type="checkbox" id="importConfirm" />기존 배정이 교체되거나 해제되는 칸을 확인했습니다.</label>
+    <footer>
+      <p>파일에 있는 기사별 하루 배정을 적용합니다. 휴무는 자동으로 표시됩니다. 적용 후 상단의 저장을 눌러 확정하세요.</p>
+      <button class="btn" id="importClose" type="button">닫기</button>
+      <button class="btn primary" id="importApply" type="button" disabled>스케줄에 적용</button>
+    </footer>
+  </dialog>
   <div id="campPicker" hidden>
     <div id="campChosen"></div>
     <div id="campOptions" role="listbox" aria-label="추가할 캠프"></div>
@@ -3374,7 +3433,7 @@
           render();
 
           setState(attendanceRows===null?"warn":"ok",attendanceRows===null?"WARN":"READY");
-          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 기사 검색용 계정 ${state.driverAccounts.length}개${attendanceRows===null?" · 자동 휴무/META 일시 중지":""}`);
+          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 기사 검색용 계정 ${state.driverAccounts.length}개 · Ctrl + 클릭으로 여러 칸 배정${attendanceRows===null?" · 자동 휴무/META 일시 중지":""}`);
           return true;
         }catch(e){
           console.error(e);
@@ -3391,6 +3450,7 @@
       }
 
       function render(){
+        state.clearPickedCells?.();
         if(state.metaUploadBusy||state.savingMulti)return;
         refreshAutoOff();
         if(multipleCampMode()){
@@ -3530,7 +3590,7 @@
           render();
           setState(attendanceRows===null?"warn":"ok",attendanceRows===null?"WARN":"READY");
           setStatus("통합 조회 완료: "+groups.length+"개 캠프 · 스케줄 "+
-            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / 셀 클릭으로 기사 배정"+(attendanceRows===null?" · 자동 휴무/META 일시 중지":""));
+            groups.reduce((n,g)=>n+g.schedules.length,0)+"건 / Ctrl + 클릭으로 여러 칸 배정"+(attendanceRows===null?" · 자동 휴무/META 일시 중지":""));
           return true;
         }catch(e){
           state.multiCampData=[];
@@ -3819,6 +3879,7 @@
                   autocomplete="off"
                   data-date="${esc(date)}"
                   data-route="${esc(row.label)}"
+                  data-camp="${esc(state.camp)}"
                   data-row-order="${rowIndex}"
                   data-parent-key="${esc(row.parentKey||row.key||"")}"
                   ${locked?"disabled":""}
@@ -4040,6 +4101,363 @@
         updatePills();
       }
 
+      function excelReaderWorker(){
+        // Keep the workbook off the network. Parse it in a disposable worker so a
+        // slow or malformed file cannot freeze the schedule or access its session.
+        self.onmessage=({data})=>{
+          try{
+            const wb=XLSX.read(data,{type:"array",cellHTML:false,cellText:false,cellFormula:true,sheetRows:15002});
+            if(wb.SheetNames.length!==1)throw Error("시트가 한 개인 META 엑셀을 선택해주세요.");
+            const ws=wb.Sheets[wb.SheetNames[0]];
+            if(!ws?.["!ref"])throw Error("엑셀에 데이터가 없습니다.");
+            const extent=XLSX.utils.decode_range(ws["!fullref"]||ws["!ref"]);
+            if(extent.e.r>15000||extent.e.c>100)throw Error("양식 범위를 초과했습니다. 최대 15,000행까지 가능합니다.");
+            const grid=[];
+            for(let i=1;i<=extent.e.r+1;i++){
+              const line=[];
+              for(const col of "ABCDEFGHIJ"){
+                const c=ws[col+i];
+                if(c?.f||c?.F||c?.t==="e")throw Error(col+i+" 셀의 수식 또는 오류를 값으로 바꿔주세요.");
+                line.push(c?.v??"");
+              }
+              grid.push(line);
+            }
+            self.postMessage({grid,date1904:!!wb.Workbook?.WBProps?.date1904});
+          }catch(e){self.postMessage({error:String(e.message||e).slice(0,300)})}
+        };
+      }
+      async function readScheduleFile(file){
+        if(!/\.xlsx$/i.test(file.name)||file.size>12*1024*1024)throw Error("12MB 이하의 .xlsx 파일을 선택해주세요.");
+        const bytes=await file.arrayBuffer();
+        if(bytes.byteLength<4||new DataView(bytes).getUint32(0)!==0x504b0304)
+          throw Error("암호가 없는 .xlsx 파일을 선택해주세요.");
+        const res=await fetch("https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js",{
+          integrity:"sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT",
+          credentials:"omit",signal:AbortSignal.timeout(15000)
+        }).catch(()=>null);
+        if(!res?.ok)throw Error("엑셀 읽기 도구를 불러오지 못했습니다. 연결을 확인해주세요.");
+        const url=URL.createObjectURL(new Blob([await res.blob(),"\n;("+excelReaderWorker.toString()+")()"],{type:"text/javascript"}));
+        let worker,timer;
+        try{
+          worker=new Worker(url);
+          const {grid,date1904}=await new Promise((resolve,reject)=>{
+            timer=setTimeout(()=>reject(Error("엑셀 읽기 시간이 초과되었습니다.")),15000);
+            worker.onerror=()=>reject(Error("엑셀을 읽지 못했습니다. 파일 양식을 확인해주세요."));
+            worker.onmessage=({data})=>data.error?reject(Error(data.error)):resolve(data);
+            worker.postMessage(bytes,[bytes]);
+          });
+          return readMetaGrid(grid,date1904);
+        }finally{clearTimeout(timer);worker?.terminate();URL.revokeObjectURL(url)}
+      }
+
+      function metaGridDate(value,date1904=false){
+        const raw=clean(value);
+        if(/^\d{5}(?:\.0+)?$/.test(raw)){
+          const day=Number(raw)+(date1904?1462:0);
+          return new Date((day-25569)*86400000).toISOString().slice(0,10);
+        }
+        const match=raw.match(/^(20\d\d)[./-](\d{1,2})[./-](\d{1,2})$/);
+        if(!match)return "";
+        const iso=match[1]+"-"+match[2].padStart(2,"0")+"-"+match[3].padStart(2,"0");
+        return toIso(parseIso(iso))===iso?iso:"";
+      }
+      function readMetaGrid(grid,date1904=false){
+        const header=["업무일","벤더명","사업자등록번호","캠프명","웨이브","이름","아이디","업무상태","회전","업무라우트"];
+        if(!Array.isArray(grid)||header.some((h,i)=>compact(grid[0]?.[i])!==h))
+          throw Error("META 엑셀 양식을 확인해주세요. 첫 행은 업무일부터 업무라우트까지 10개 열이어야 합니다.");
+        const catalog=new Map(CONFIG.camps.map(c=>[campKey(c.camp),c]));
+        const rows=[],camps=new Set();
+        let start="",wave="",count=0;
+        for(let i=1;i<grid.length;i++){
+          const line=grid[i].map(clean);
+          if(!line.some(Boolean))continue;
+          const fail=message=>{throw Error((i+1)+"행 · "+message)};
+          const [day,vendor,no,location,shift,name,id,status,rotation,routes]=line;
+          if(no.replace(/[-\s]/g,"")!==META_BUSINESS_NO||keyOf(vendor)!==keyOf(META_VENDOR_NAME))
+            fail("투네스트 벤더명과 사업자등록번호를 확인해주세요.");
+          const metaDate=metaGridDate(day,date1904);
+          if(!metaDate)fail("업무일을 확인해주세요.");
+          const config=catalog.get(campKey(location));
+          if(!config)fail("등록되지 않은 캠프입니다. "+location);
+          if(!["WAVE1","WAVE2"].includes(shift)||wave&&wave!==shift||config.waves?.length&&!config.waves.includes(shift))
+            fail("캠프별 웨이브를 확인하고 주간과 야간 파일을 나눠주세요.");
+          wave=shift;
+          const date=wave==="WAVE1"?addDays(metaDate,-1):metaDate;
+          const week=scheduleWeekForDate(date,wave).start;
+          if(start&&week!==start)fail("주차별로 파일을 나눠주세요.");
+          start=week;
+          if(!name||!id)fail("이름과 아이디를 모두 입력해주세요.");
+          if(status!=="출근"&&status!=="휴무")fail("업무상태는 출근 또는 휴무여야 합니다.");
+          if(status==="휴무"&&(routes||rotation))fail("휴무 행의 회전과 업무라우트는 비워주세요.");
+          if(status==="출근"&&(!routes||compact(rotation)!==metaRotationByWave(wave)))fail("회전 또는 업무라우트를 확인해주세요.");
+          const labels=routes?routes.split(/[,，]/).map(r=>compact(r).toUpperCase()):[];
+          if(labels.some(r=>!r||r!==normalizeRouteLabel(r)||isOffRoute(r)))fail("업무라우트는 쉼표로 구분해주세요.");
+          count+=labels.length;
+          if(count>30000)fail("라우트가 너무 많습니다. 파일을 나눠주세요.");
+          camps.add(config.camp);
+          if(camps.size>15)fail("한 번에 최대 15개 캠프까지 가능합니다.");
+          rows.push({line:i+1,camp:config.camp,date,metaDate,name,id,status,labels});
+        }
+        if(!rows.length)throw Error("스케줄이 없는 파일입니다.");
+        return {start,wave,camps:[...camps],rows};
+      }
+
+      // Only compare assignments for the people, camps and days actually present.
+      // Do not infer sub-sub splits from a META parent code or write a rest row.
+      function planCampImport(rows){
+        const people=new Map(),slots=new Map(),changes=[],splitParents=new Set();
+        const personKey=(day,id)=>day+"|"+keyOf(id);
+        const fail=(r,msg)=>{throw Error(r.line+"행 · "+r.camp+" · "+r.date+" · "+msg)};
+        // The board folds uniform children into a virtual parent. Do not replace
+        // that parent while leaving its physical sub-sub rows in storage.
+        for(const row of state.attendanceRows||[]){
+          if(row.camp!==state.camp||row.wave!==state.wave||row.is_active===false)continue;
+          const route=state.routeLookup.get(normalizeRouteLabel(row.route_label));
+          if(route?.isChild)splitParents.add(scheduleKey(row.schedule_date,route.parentKey));
+        }
+        let unchanged=0;
+        for(const r of rows){
+          if(r.camp!==state.camp)continue;
+          if(!state.weekDates.includes(r.date))fail(r,"선택 주차와 다릅니다.");
+          const account=state.accountById.get(keyOf(r.id));
+          if(!account)fail(r,"기사정보에 없는 아이디입니다. "+r.id);
+          const names=[account.displayName,account.exportName,account.ownerName,...(account.aliases||[])];
+          if(!names.some(n=>keyOf(n)===keyOf(r.name)))fail(r,"아이디와 이름이 일치하지 않습니다. "+r.name);
+          const key=personKey(r.date,r.id);
+          const prior=people.get(key);
+          if(prior&&prior.status!==r.status)fail(r,r.name+" 출근과 휴무가 중복됩니다.");
+          people.set(key,r);
+          for(const label of r.labels){
+            const route=state.routeLookup.get(label);
+            if(!route||route.isOff||route.isChild)fail(r,"등록된 서브 라우트를 확인해주세요. "+label);
+            const cell=scheduleKey(r.date,label);
+            const prev=slots.get(cell);
+            if(prev&&keyOf(prev.account.exportId)!==keyOf(account.exportId))
+              fail(r,label+"에 두 명이 배정됐습니다. 서서브 분할은 화면에서 확인해주세요. ("+prev.r.line+"행과 중복)");
+            if(isRouteLockedForDate(r.date,label))fail(r,label+"에 서서브 배정이 있습니다. 분할 배정을 먼저 확인해주세요.");
+            slots.set(cell,{r,account,label});
+          }
+        }
+        const stage=(r,label,account,old)=>{
+          const before=clean(old?.driver_display_name||old?.driver_name);
+          const after=account?.displayName||"";
+          if(account&&before&&keyOf(old.driver_coupang_id)===keyOf(account.exportId)){unchanged++;return}
+          if(splitParents.has(scheduleKey(r.date,label)))fail(r,label+"에 저장된 서서브 배정을 먼저 확인해주세요.");
+          const record=makeDirtyRecord({date:r.date,routeLabel:label,value:after,rowOrder:old?.row_order||0,source:old});
+          if(account){
+            record.driver_owner_name=account.ownerName||after;
+            record.driver_export_name=account.exportName||r.name;
+            record.driver_coupang_id=account.exportId;
+            record.driver_account_type=account.accountType;
+            const check=resolveMetaAdminExportIdentity(after,record);
+            if(keyOf(check.id)!==keyOf(account.exportId))fail(r,r.name+" 동명이인 또는 계정 연결을 확인해주세요.");
+          }
+          changes.push({record,before,after,line:r.line,metaDate:r.metaDate});
+        };
+        for(const {r,account,label} of slots.values())stage(r,label,account,rowForCell(r.date,label));
+        for(const old of state.schedules){
+          if(old.is_active===false||isOffRoute(old.route_label))continue;
+          const label=normalizeRouteLabel(old.route_label);
+          if(slots.has(scheduleKey(old.schedule_date,label)))continue;
+          const r=people.get(personKey(old.schedule_date,old.driver_coupang_id));
+          if(!r)continue;
+          const route=state.routeLookup.get(label);
+          if(!route||route.isChild)fail(r,label+" 기존 분할 또는 미등록 라우트를 먼저 확인해주세요.");
+          stage(r,label,null,old);
+        }
+        return {changes,unchanged};
+      }
+
+      function bindExcelImport(){
+        const button=document.getElementById("btnExcelUpload"),fileInput=document.getElementById("excelUploadFile");
+        const dialog=document.getElementById("excelPreview"),summary=document.getElementById("importSummary");
+        const details=document.getElementById("importDetails"),apply=document.getElementById("importApply");
+        const acknowledge=document.getElementById("importConfirm"),warning=document.getElementById("importWarning");
+        const close=document.getElementById("importClose");
+        let busy=false,preview=null;
+        const blocked=()=>state.loading||state.savingMulti||state.metaUploadBusy||state.multiExportBusy||
+          state.metaExportBusy||(!multipleCampMode()&&els.btnSave.disabled&&state.camps.length);
+        function ready(){
+          if(busy||blocked()){alert("조회 또는 저장을 마친 뒤 다시 시도해주세요.");return false}
+          if(state.dirty.size){alert("미저장 변경사항이 있습니다. 저장하거나 다시 불러온 뒤 업로드해주세요.");return false}
+          return true;
+        }
+        function changeList(changes){
+          const fragment=document.createDocumentFragment();
+          for(const c of changes){
+            const div=document.createElement("div"),r=c.record;
+            div.className="importRow";
+            const type=c.before?(c.after?"교체":"해제"):"추가";
+            div.dataset.kind=type;
+            const date=r.schedule_date.slice(5).replace("-","/");
+            div.innerHTML='<b>'+type+'</b><span>'+esc(r.camp)+' · '+date+' · '+esc(r.route_label)+'</span>'+
+              '<span>'+esc(c.before||"빈 칸")+' <span aria-hidden="true">→</span> <strong>'+esc(c.after||"빈 칸")+'</strong></span>';
+            div.title="엑셀 "+c.line+"행 · 업무일 "+c.metaDate;
+            fragment.appendChild(div);
+          }
+          details.replaceChildren(fragment);
+        }
+        function updateButton(){apply.disabled=!preview?.length||(!warning.hidden&&!acknowledge.checked)}
+        button.addEventListener("click",()=>{if(ready()){fileInput.value="";fileInput.click()}});
+        close.addEventListener("click",()=>dialog.close());
+        dialog.addEventListener("cancel",e=>{if(busy)e.preventDefault()});
+        dialog.addEventListener("close",()=>{preview=null;details.replaceChildren();fileInput.value=""});
+        acknowledge.addEventListener("change",updateButton);
+        fileInput.addEventListener("change",async()=>{
+          const file=fileInput.files?.[0];
+          if(!file||!ready())return;
+          hideSuggest();
+          busy=true;preview=null;apply.disabled=true;close.disabled=true;
+          warning.hidden=true;acknowledge.checked=false;
+          details.replaceChildren();summary.classList.remove("error");
+          summary.textContent="엑셀의 업무일, 캠프, 라우트와 기사 계정을 확인하고 있어요.";
+          document.getElementById("importName").textContent=file.name;
+          dialog.showModal();
+          try{
+            const batch=await readScheduleFile(file);
+            if(state.dirty.size||blocked())throw Error("화면이 변경됐습니다. 다시 선택해주세요.");
+            // Reuse the same week loader (including attendance and META flags) for
+            // an upload started on an empty board or on a different week.
+            els.campInput.value=batch.camps.join(", ");
+            els.waveSelect.value=batch.wave;
+            state.baseDate=batch.wave==="WAVE1"?addDays(batch.start,1):batch.start;
+            els.searchInput.value="";
+            if(!await loadAll())throw Error("엑셀에 해당하는 스케줄을 불러오지 못했습니다.");
+            if(state.wave!==batch.wave||state.weekStart!==batch.start||state.dirty.size)throw Error("조회 조건이 변경됐습니다. 다시 시도해주세요.");
+            if(!Array.isArray(state.attendanceRows))throw Error("기존 배정을 확인하지 못했습니다. 다시 시도해주세요.");
+            renderWeekOptions();
+            const entries=multipleCampMode()?state.multiCampData:[null];
+            const plans=entries.map(entry=>{
+              const plan=entry?withMultiCamp(entry,()=>planCampImport(batch.rows)):planCampImport(batch.rows);
+              return {...plan,entry};
+            });
+            const changes=plans.flatMap(p=>p.changes);
+            const same=plans.reduce((n,p)=>n+p.unchanged,0);
+            const cleared=changes.filter(c=>!c.after).length,replaced=changes.filter(c=>c.before&&c.after).length;
+            const off=batch.rows.filter(r=>r.status==="휴무").length;
+            const intro=batch.camps.join(", ")+" · "+waveLabel(batch.wave)+" · "+state.weekLabel+" · "+weekRangeLabel()+
+              (batch.wave==="WAVE1"?" (META 업무일 전날)":"");
+            summary.textContent=intro+"\n"+(changes.length?
+              "추가 "+(changes.length-cleared-replaced)+"칸 · 교체 "+replaced+"칸 · 해제 "+cleared+"칸":"변경할 배정이 없습니다.")+
+              " · 동일 "+same+"칸 · 휴무 "+off+"행";
+            changeList(changes);
+            warning.hidden=!cleared&&!replaced;
+            if(changes.length)preview=plans;
+            apply.textContent=changes.length?changes.length+"칸 적용":"변경 없음";
+          }catch(e){
+            preview=null;summary.classList.add("error");summary.textContent=e.message||"엑셀을 읽을 수 없습니다.";
+            apply.textContent="적용 불가";
+          }finally{busy=false;close.disabled=false;updateButton()}
+        });
+        apply.addEventListener("click",()=>{
+          if(apply.disabled||!preview||busy)return;
+          if(blocked()||state.dirty.size){dialog.close();alert("스케줄이 변경됐습니다. 다시 업로드해주세요.");return}
+          const changes=preview.flatMap(p=>p.changes);
+          for(const {entry,changes:list} of preview){
+            const stage=()=>{for(const {record} of list)state.dirty.set(scheduleKey(record.schedule_date,record.route_label),record)};
+            if(entry)withMultiCamp(entry,stage);else stage();
+          }
+          dialog.close();render();
+          setStatus("엑셀 "+changes.length+"칸 적용 · 저장을 눌러 확정하세요.");
+        });
+      }
+
+      function canPickTogether(selected,input){
+        if(input.disabled||input.readOnly||isOffRoute(input.dataset.route))return false;
+        const b=input.dataset;
+        return !selected.some(el=>{
+          const a=el.dataset;
+          return a.camp===b.camp&&a.date===b.date&&a.parentKey===b.parentKey&&
+            a.route!==b.route&&(a.route===a.parentKey||b.route===b.parentKey);
+        });
+      }
+      function bindScheduleSelection(){
+        const pill=document.getElementById("selectedCellPill"),picked=new Set();
+        state.pickedCells=picked;
+        const box=els.suggestBox,host=els.tableHost;
+        function refresh(){
+          for(const el of picked)el.classList.toggle("pickedCell",picked.size>1);
+          pill.hidden=picked.size<2;
+          pill.textContent=picked.size+"칸 선택 · Esc 해제";
+        }
+        function clear(){
+          for(const el of picked)el.classList.remove("pickedCell");
+          picked.clear();refresh();
+        }
+        state.clearPickedCells=clear;
+        document.addEventListener("pointerdown",e=>{
+          if(box.contains(e.target)||e.button!==0)return;
+          const input=e.target.closest(".cellEdit");
+          const more=e.ctrlKey||e.metaKey;
+          if(!input||!host.contains(input)||input.disabled||input.readOnly){
+            if(!more)clear();
+            return;
+          }
+          if(!more){
+            if(!picked.has(input)||picked.size<2){clear();picked.add(input)}
+            return;
+          }
+          e.preventDefault();
+          hideSuggest();
+          if(picked.has(input)){
+            input.classList.remove("pickedCell");picked.delete(input);
+            if(!picked.size)input.blur();
+          }else{
+            if(!canPickTogether([...picked],input)){
+              setStatus("같은 날짜의 서브와 그 아래 서서브는 함께 배정할 수 없습니다.");
+              return;
+            }
+            picked.add(input);
+          }
+          refresh();
+          const focus=[...picked].at(-1);
+          if(focus){focus.focus({preventScroll:true});focus.select();showSuggest(focus)}
+        },true);
+        host.addEventListener("focusin",e=>{
+          const el=e.target;
+          if(!el.matches(".cellEdit")||el.disabled||el.readOnly||picked.has(el))return;
+          clear();picked.add(el);
+        });
+        // A suggestion panel can cover the very next row. Let Ctrl clicks pass
+        // through to the grid and restore suggestions when the modifier is up.
+        document.addEventListener("keydown",e=>{
+          if(e.key==="Control"||e.key==="Meta")box.classList.add("pickingCells");
+          if(e.key==="Escape"||e.key==="Tab")clear();
+          if(e.key==="Enter"&&!e.isComposing&&picked.size>1&&picked.has(e.target)){
+            e.preventDefault();hideSuggest();clear();e.target.blur();
+          }
+        });
+        document.addEventListener("keyup",e=>{
+          if(!e.ctrlKey&&!e.metaKey)box.classList.remove("pickingCells");
+        });
+        window.addEventListener("blur",()=>box.classList.remove("pickingCells"));
+      }
+      function applySelectedCells(input,account){
+        const picked=state.pickedCells;
+        if(!picked?.has(input)||picked.size<2)return false;
+        const cells=[...picked];
+        if(cells.some(el=>!el.isConnected||el.disabled||el.readOnly)){state.clearPickedCells();return false}
+        const value=input.value;
+        const groups=new Map();
+        for(const el of cells){
+          const entry=multiCampEntryForElement(el);
+          if(!groups.has(entry))groups.set(entry,[]);
+          groups.get(entry).push(el);
+        }
+        // Resolve the typed person once, before entering any camp's local maps.
+        const resolve=()=>resolveMetaInfoAccount(clean(value))||resolveAccount(clean(value));
+        const entry=multiCampEntryForElement(input);
+        const driver=account||(clean(value)?(entry?withMultiCamp(entry,resolve):resolve()):null);
+        for(const [group,inputs] of groups){
+          const fill=()=>{for(const el of inputs){
+            if(el!==input)el.value=value;
+            onCellInput({currentTarget:el,batch:true,account:driver});
+          }};
+          if(group)withMultiCamp(group,fill);else fill();
+        }
+        refreshAutoOff(true);updatePills();
+        return true;
+      }
       function bindCellInputEvents(input){
         if(!input || input.disabled || input.readOnly || input.dataset.mwCellBound==="1")return;
         input.dataset.mwCellBound="1";
@@ -4055,6 +4473,7 @@
         const input=e.currentTarget;
         if(input.disabled||input.readOnly||state.savingMulti||state.loading||state.metaUploadBusy)return;
         const entry=multiCampEntryForElement(input);
+        if(!e.batch&&!state.activeMultiCamp&&applySelectedCells(input,e.account))return;
         if(entry){withMultiCamp(entry,()=>onCellInput(e));refreshAutoOff(true);updatePills();return;}
 
         const date=input.dataset.date;
@@ -4063,7 +4482,14 @@
         const value=clean(input.value);
         const key=scheduleKey(date,routeLabel);
 
-        state.dirty.set(key,makeDirtyRecord({date,routeLabel,value,rowOrder}));
+        const record=makeDirtyRecord({date,routeLabel,value,rowOrder});
+        if(value&&e.account?.exportId){
+          record.driver_coupang_id=e.account.exportId;
+          record.driver_owner_name=e.account.ownerName||value;
+          record.driver_export_name=e.account.exportName||value;
+          record.driver_account_type=e.account.accountType||"본계정";
+        }
+        state.dirty.set(key,record);
         applyInputVisual(input,value);
 
         const info=state.routeLookup.get(routeLabel);
@@ -4082,6 +4508,7 @@
         }
 
         input.classList.add("dirty");
+        if(e.batch)return;
         if(!state.activeMultiCamp)refreshAutoOff(true);
         updatePills();
       }
@@ -4259,7 +4686,8 @@
             const target=state.suggestInput;
             if(target){
               target.value=display;
-              onCellInput({currentTarget:target});
+              onCellInput({currentTarget:target,account:list[Number(btn.dataset.idx)]});
+              state.clearPickedCells?.();
               hideSuggest();
               requestAnimationFrame(()=>{
                 target.focus();
@@ -5710,6 +6138,7 @@
       }
 
       function resetFilters(){
+        state.clearPickedCells?.();
         if(state.savingMulti||state.loading||state.metaUploadBusy)return;
         if(state.dirty.size&&!confirm("미저장 스케줄이 있습니다. 초기화할까요?"))return;
         hideSuggest();
@@ -5841,6 +6270,8 @@
           else{state.wave=normalizeWave(els.waveSelect.value);updateWeekState();renderHeader()}
         });
         bindCampPicker();
+        bindScheduleSelection();
+        bindExcelImport();
         // 조회는 캠프 입력 시가 아니라 명시적인 '불러오기'에서만 실행한다.
         els.searchInput?.addEventListener("input",render);
         window.addEventListener("beforeunload",e=>{if(state.dirty.size>0){e.preventDefault();e.returnValue=""}});

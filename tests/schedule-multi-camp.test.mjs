@@ -490,3 +490,105 @@ test('loading multiple exclusively night camps uses the same Saturday week as on
  assert.equal(fixedWaveForCamps(['공용','첫번째']),'');
  assert.equal(fixedWaveForCamps(['주간전용','첫번째']),'');
 });
+
+const uploadHeader=['업무일','벤더명','사업자등록번호','캠프명','웨이브','이름','아이디','업무상태','회전','업무라우트'];
+const uploadLine=(date,name='Alice',id='a',route='101A,101B',camp='M_테스트1',wave='WAVE1')=>
+ [date,'테스트','1234567890',camp,wave,name,id,route?'출근':'휴무',route?(wave==='WAVE1'?'D1,D2,F3':'1회전,2회전'):'',route];
+function uploadFixture(){
+ const CONFIG={camps:[{camp:'M테스트1',waves:['WAVE1','WAVE2']},{camp:'테스트2',waves:['WAVE1']}]};
+ const state={wave:'WAVE1',camp:'M테스트1',weekDates:['2027-01-02','2027-01-03','2027-01-08'],dirty:new Map(),schedules:[],
+  routeLookup:new Map(['101A','101B','102C'].map(label=>[label,{label,parentKey:label,isChild:false}])),
+  accountById:new Map([['A',{displayName:'Alice',exportId:'a',exportName:'Alice'}],['B',{displayName:'Bob',exportId:'b',exportName:'Bob'}]])};
+ const f=build(['readMetaGrid','metaGridDate','planCampImport','parseIso','toIso','addDays','sundayOf','isoWeekInfoFromMondayRef','scheduleWeekForDate',
+   'compact','keyOf','campKey','metaRotationByWave','normalizeWave','scheduleKey','scheduleLookupKey','metaUploadDateForScheduleDate'],
+   {CONFIG,state,clean,normalizeRouteLabel,META_BUSINESS_NO:'1234567890',META_VENDOR_NAME:'테스트',isOffRoute:v=>v==='휴무자',
+    isRouteLockedForDate:()=>false,makeDirtyRecord:({date,routeLabel,value})=>({schedule_date:date,route_label:routeLabel,driver_display_name:value,is_active:!!value}),
+    resolveMetaAdminExportIdentity:(v,r)=>({id:r.driver_coupang_id}),rowForCell:(d,r)=>state.schedules.find(s=>s.schedule_date===d&&s.route_label===r)});
+ return {state,parse:(...lines)=>f.readMetaGrid([uploadHeader,...lines]),...f};
+}
+
+test('Excel import reverses META calendar and keeps identifiers, camp and route scope',()=>{
+ const {parse,planCampImport,metaGridDate}=uploadFixture();
+ const serial=Date.UTC(2027,0,3)/86400000+25569;
+ assert.equal(metaGridDate(serial-1462,true),'2027-01-03');
+ const batch=parse(uploadLine(serial),uploadLine('2027-01-09','Bob','b',''),uploadLine('2027-01-03','Bob','b','101A','테스트2'));
+ assert.equal(batch.start,'2027-01-02');
+ assert.deepEqual(Array.from(batch.camps),['M테스트1','테스트2']);
+ assert.equal(batch.rows[1].date,'2027-01-08');
+ const {changes}=planCampImport(batch.rows);
+ assert.deepEqual(Array.from(changes,c=>[c.record.schedule_date,c.record.route_label,c.record.driver_coupang_id]),[['2027-01-02','101A','a'],['2027-01-02','101B','a']]);
+ assert.equal(parse(uploadLine(serial,'Alice','a','101A','M_테스트1','WAVE2')).rows[0].date,'2027-01-03');
+});
+
+test('Excel preview is idempotent, scoped and never persists a 휴무 row',()=>{
+ const {parse,state,planCampImport}=uploadFixture();
+ state.schedules=[['101A','Alice','a'],['101B','Bob','b'],['102C','Other','other']].map(([route_label,driver_display_name,driver_coupang_id])=>
+  ({schedule_date:'2027-01-02',route_label,driver_display_name,driver_coupang_id}));
+ const rows=parse(uploadLine('2027-01-03','Alice','a','101A'),uploadLine('2027-01-03','Bob','b','')).rows;
+ const result=planCampImport(rows);
+ assert.equal(result.changes.length,1);
+ assert.equal(result.changes[0].record.route_label,'101B');
+ assert.equal(result.changes[0].record.is_active,false);
+ assert.equal(state.dirty.size,0);
+ assert.equal(planCampImport(rows.slice(0,1)).changes.length,0);
+});
+
+test('invalid workbooks and ambiguous assignments never partly apply',()=>{
+ const {parse,state,planCampImport,readMetaGrid}=uploadFixture();
+ const line=uploadLine('2027-01-03');
+ assert.throws(()=>readMetaGrid([['이름'],line]),/양식/);
+ for(const [index,v] of [[0,'2027-02-30'],[2,'other'],[3,'없는캠프'],[4,'bad'],[6,''],[7,'unknown'],[9,'']]){
+  const bad=line.slice();bad[index]=v;assert.throws(()=>parse(bad),/2행/);
+ }
+ assert.throws(()=>parse(line,uploadLine('2027-01-10')),/주차/);
+ assert.throws(()=>parse(line,uploadLine('2027-01-03','Alice','a','101B','M_테스트1','WAVE2')),/웨이브/);
+ for(const r of [uploadLine(line[0],'Alice','missing'),uploadLine(line[0],'Bob','a'),uploadLine(line[0],'Alice','a','799X')]){
+  assert.throws(()=>planCampImport(parse(r).rows),/2행/);
+ }
+ for(const r of [uploadLine(line[0],'Bob','b','101A'),uploadLine(line[0],'Alice','a','')]){
+  assert.throws(()=>planCampImport(parse(line,r).rows),/3행/);
+ }
+ assert.equal(state.dirty.size,0);
+});
+
+test('Ctrl selection excludes locked, off and simultaneous parent/child cells but supports multiple dates and camps',()=>{
+ const {canPickTogether}=build(['canPickTogether'],{isOffRoute:v=>v==='휴무자'});
+ const cell=(route,date='2027-01-02',camp='A',parent=route)=>({dataset:{date,route,parentKey:parent,camp}});
+ const a=cell('101A');
+ assert(canPickTogether([a],cell('101B')));
+ assert(canPickTogether([a],cell('101A01','2027-01-03','A','101A')));
+ assert(canPickTogether([a],cell('101A01','2027-01-02','B','101A')));
+ assert(!canPickTogether([a],cell('101A01','2027-01-02','A','101A')));
+ assert(!canPickTogether([a],{...cell('101B'),disabled:true}));
+ assert(!canPickTogether([a],cell('휴무자')));
+});
+
+test('Excel import protects folded sub-sub assignments and only releases a listed driver on that day',()=>{
+ const {state,parse,planCampImport}=uploadFixture();
+ const previous={schedule_date:'2027-01-02',route_label:'101A',driver_coupang_id:'a',driver_display_name:'Alice',camp:state.camp,wave:state.wave};
+ state.schedules=[previous,{...previous,schedule_date:'2027-01-03'}];
+ const rows=parse(uploadLine('2027-01-03','Alice','a','101B')).rows;
+ assert.deepEqual(Array.from(planCampImport(rows).changes,c=>[c.record.route_label,c.record.is_active]),[['101B',true],['101A',false]]);
+ state.routeLookup.set('101A01',{isChild:true,parentKey:'101A'});
+ state.attendanceRows=[{...previous,route_label:'101A01'}];
+ assert.throws(()=>planCampImport(rows),/서서브/);
+ assert.equal(state.dirty.size,0);
+});
+
+test('a typed name or account selection applies once per picked cell and recalculates off days once',()=>{
+ const a={value:'Alice',isConnected:true},b={value:'',isConnected:true},other={value:'keep',isConnected:true};
+ const state={pickedCells:new Set([a,b])},calls=[],driver={exportId:'a'};
+ let updates=0;
+ const {applySelectedCells}=build(['applySelectedCells'],{state,clean,multiCampEntryForElement:()=>null,resolveMetaInfoAccount:()=>driver,
+  onCellInput:e=>calls.push([e.currentTarget,e.currentTarget.value,e.account,e.batch]),refreshAutoOff:()=>updates++,updatePills:()=>{}});
+ assert.equal(applySelectedCells(other),false);
+ assert.equal(applySelectedCells(a),true);
+ assert.equal(updates,1);
+ assert.deepEqual(calls,[[a,'Alice',driver,true],[b,'Alice',driver,true]]);
+ assert.equal(other.value,'keep');
+ b.value='Bob';
+ const bob={exportId:'b'};
+ applySelectedCells(b,bob);
+ assert.equal(a.value,'Bob');
+ assert.equal(calls.at(-1)[2],bob);
+});
