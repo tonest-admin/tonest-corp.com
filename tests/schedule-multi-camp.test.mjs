@@ -459,3 +459,34 @@ test('copy, legacy paste and week import only carry assignments, not displayed o
  await api.importWeek();
  assert.deepEqual([...state.dirty.keys()],[source+'|101A']);
 });
+
+test('camp picker treats completed names as selections and searches only the new fragment',()=>{
+ const camps=['광주1','광주2','대구1','대구2','대구10','M_안성1','테스트-캠프2'].map(camp=>({camp}));
+ const {campChoices}=build(['parseCampInput','campChoices'],{clean,CONFIG:{camps},campKey:v=>clean(v).replace(/\s|_/g,'').toUpperCase()});
+ const names=v=>Array.from(campChoices(v).matches,c=>c.camp);
+ assert.deepEqual(names(''),camps.map(c=>c.camp));
+ assert.deepEqual(names('광주1'),camps.slice(1).map(c=>c.camp));
+ for(const sep of [', ',' / ',' ','ㆍ','，','·']){
+   assert.deepEqual(names('광주1'+sep),names('광주1'));
+   assert.deepEqual(names('광주1'+sep+'대구'),['대구1','대구2','대구10']);
+ }
+ assert.deepEqual(Array.from(campChoices('광주1, 광주2, 대').selected),['광주1','광주2']);
+ assert.deepEqual(names('광주1, 광주1, 광주'),['광주2']);
+ assert.deepEqual(names('광주1, M_안'),['M_안성1']);
+ assert.deepEqual(names('광주1, 테스트-캠'),['테스트-캠프2']);
+ assert.deepEqual(names('광주1, 없는캠프'),[]);
+ assert.deepEqual(names('광주1, 광주2, 대구１'),['대구2','대구10','M_안성1','테스트-캠프2']);
+ assert.deepEqual(names(camps.map(c=>c.camp).join(', ')),[]);
+ assert(!page.includes('list="campOptions"'));
+ assert.match(page,/role="combobox".*aria-controls="campOptions"/);
+});
+
+test('loading multiple exclusively night camps uses the same Saturday week as one night camp',()=>{
+ const CONFIG={camps:[{camp:'첫번째',waves:['WAVE1']},{camp:'두번째',waves:['WAVE1']},
+    {camp:'주간전용',waves:['WAVE2']},{camp:'공용',waves:['WAVE1','WAVE2']}]};
+ const {fixedWaveForCamps}=build(['waveForCamp','fixedWaveForCamps'],{CONFIG,campKey:clean});
+ assert.equal(fixedWaveForCamps(['첫번째','두번째']),'WAVE1');
+ assert.equal(fixedWaveForCamps(['주간전용']),'WAVE2');
+ assert.equal(fixedWaveForCamps(['공용','첫번째']),'');
+ assert.equal(fixedWaveForCamps(['주간전용','첫번째']),'');
+});
