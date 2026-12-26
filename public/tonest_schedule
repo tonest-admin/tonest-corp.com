@@ -4107,20 +4107,23 @@
         self.onmessage=({data})=>{
           try{
             const wb=XLSX.read(data,{type:"array",cellHTML:false,cellText:false,cellFormula:true,sheetRows:15002});
-            if(wb.SheetNames.length!==1)throw Error("시트가 한 개인 META 엑셀을 선택해주세요.");
-            const ws=wb.Sheets[wb.SheetNames[0]];
-            if(!ws?.["!ref"])throw Error("엑셀에 데이터가 없습니다.");
+            const sheets=wb.SheetNames.map(n=>wb.Sheets[n]).filter(ws=>
+              ws?.["!ref"]&&Object.keys(ws).some(k=>!k.startsWith("!")&&ws[k]?.v!=null&&ws[k].v!==""));
+            if(!sheets.length)throw Error("엑셀에 데이터가 없습니다.");
+            if(sheets.length>1)throw Error("스케줄이 있는 시트 한 장만 남겨주세요.");
+            const ws=sheets[0];
             const extent=XLSX.utils.decode_range(ws["!fullref"]||ws["!ref"]);
             if(extent.e.r>15000||extent.e.c>100)throw Error("양식 범위를 초과했습니다. 최대 15,000행까지 가능합니다.");
+            // Keep the original row/column offsets even with leading blank rows.
+            // Check formulas only after identifying the schedule columns.
             const grid=[];
-            for(let i=1;i<=extent.e.r+1;i++){
-              const line=[];
-              for(const col of "ABCDEFGHIJ"){
-                const c=ws[col+i];
-                if(c?.f||c?.F||c?.t==="e")throw Error(col+i+" 셀의 수식 또는 오류를 값으로 바꿔주세요.");
-                line.push(c?.v??"");
-              }
-              grid.push(line);
+            for(const addr of Object.keys(ws)){
+              if(!/^[A-Z]+[0-9]+$/.test(addr))continue;
+              const {r,c}=XLSX.utils.decode_cell(addr);
+              if(r<0||r>15000||c<0||c>100)throw Error("엑셀 셀 범위를 확인해주세요.");
+              const cell=ws[addr];
+              const value=cell?.f||cell?.F||cell?.t==="e"?{invalid:addr}:cell?.v;
+              if(value!=null&&value!=="")(grid[r]??=[])[c]=value;
             }
             self.postMessage({grid,date1904:!!wb.Workbook?.WBProps?.date1904});
           }catch(e){self.postMessage({error:String(e.message||e).slice(0,300)})}
@@ -4162,35 +4165,76 @@
         return toIso(parseIso(iso))===iso?iso:"";
       }
       function readMetaGrid(grid,date1904=false){
-        const header=["업무일","벤더명","사업자등록번호","캠프명","웨이브","이름","아이디","업무상태","회전","업무라우트"];
-        if(!Array.isArray(grid)||header.some((h,i)=>compact(grid[0]?.[i])!==h))
-          throw Error("META 엑셀 양식을 확인해주세요. 첫 행은 업무일부터 업무라우트까지 10개 열이어야 합니다.");
+        // Only columns used by the schedule participate in import. META vendor
+        // details and rotations are supplied independently by the exporter.
+        const headers={
+          date:["업무일","업무일자","업무날짜","일자","날짜"],
+          camp:["캠프명","캠프","CAMP","CAMPNAME"],
+          wave:["웨이브","WAVE","주야","주야간"],
+          name:["이름","성명","기사명","기사이름","배송기사명"],
+          id:["아이디","ID","기사ID","기사아이디","쿠팡ID","쿠팡아이디","배송기사ID","퀵플렉서ID"],
+          status:["업무상태","근무상태","출근여부","출근휴무","상태"],
+          routes:["업무라우트","업무라우트명","라우트","라우트명","라우트코드","노선","ROUTE"]
+        };
+        const aliases=new Map(Object.entries(headers).flatMap(([key,labels])=>labels.map(label=>[label,key])));
+        const shiftOf=v=>({"WAVE1":"WAVE1","W1":"WAVE1","야간":"WAVE1","WAVE2":"WAVE2","W2":"WAVE2","주간":"WAVE2"})[keyOf(v)]||"";
         const catalog=new Map(CONFIG.camps.map(c=>[campKey(c.camp),c]));
         const rows=[],camps=new Set();
-        let start="",wave="",count=0;
-        for(let i=1;i<grid.length;i++){
-          const line=grid[i].map(clean);
-          if(!line.some(Boolean))continue;
+        let start="",wave="",count=0,columns=null;
+        if(!Array.isArray(grid))throw Error("META 엑셀 양식을 확인해주세요.");
+        for(let i=0;i<grid.length;i++){
+          const line=grid[i];
+          if(!line?.length)continue;
           const fail=message=>{throw Error((i+1)+"행 · "+message)};
-          const [day,vendor,no,location,shift,name,id,status,rotation,routes]=line;
-          if(no.replace(/[-\s]/g,"")!==META_BUSINESS_NO||keyOf(vendor)!==keyOf(META_VENDOR_NAME))
-            fail("투네스트 벤더명과 사업자등록번호를 확인해주세요.");
-          const metaDate=metaGridDate(day,date1904);
+          if(!columns){
+            const found=new Map(),duplicate=new Set();
+            line.forEach((v,index)=>{
+              const key=aliases.get(keyOf(v).replace(/[/_·*()（）-]/g,""));
+              if(!key)return;
+              if(found.has(key))duplicate.add(key);
+              found.set(key,index);
+            });
+            if(["date","camp","wave","id","routes"].every(k=>found.has(k))){
+              if(duplicate.size)fail("중복된 배정 열을 확인해주세요.");
+              columns=Object.fromEntries(found);
+              continue;
+            }
+            // A copied META data row may be the entire sheet. Locate the
+            // wave after the camp, with zero, one or two unused company fields.
+            const w=[4,3,2].find(k=>shiftOf(line[k])&&catalog.has(campKey(line[k-1])));
+            if(w==null){
+              if(metaGridDate(line[0],date1904)&&[2,3,4].some(k=>shiftOf(line[k])))
+                fail("등록된 캠프명을 확인해주세요.");
+              continue;
+            }
+            columns={date:0,camp:w-1,wave:w,name:w+1,id:w+2,status:w+3,routes:w+5};
+            if(line.length===w+5&&clean(line[w+3])==="출근")columns.routes=w+4;
+          }
+          const get=key=>{
+            const cell=line[columns[key]];
+            if(cell?.invalid)fail(cell.invalid+" 셀의 수식 또는 오류를 값으로 바꿔주세요.");
+            return clean(cell);
+          };
+          const name=get("name"),id=get("id"),routes=get("routes"),rawStatus=get("status");
+          if(!name&&!id&&!routes&&!rawStatus)continue;
+          const metaDate=metaGridDate(get("date"),date1904);
           if(!metaDate)fail("업무일을 확인해주세요.");
-          const config=catalog.get(campKey(location));
+          const location=get("camp"),config=catalog.get(campKey(location));
           if(!config)fail("등록되지 않은 캠프입니다. "+location);
-          if(!["WAVE1","WAVE2"].includes(shift)||wave&&wave!==shift||config.waves?.length&&!config.waves.includes(shift))
+          const shift=shiftOf(get("wave"));
+          if(!shift||wave&&wave!==shift||config.waves?.length&&!config.waves.includes(shift))
             fail("캠프별 웨이브를 확인하고 주간과 야간 파일을 나눠주세요.");
           wave=shift;
           const date=wave==="WAVE1"?addDays(metaDate,-1):metaDate;
           const week=scheduleWeekForDate(date,wave).start;
           if(start&&week!==start)fail("주차별로 파일을 나눠주세요.");
           start=week;
-          if(!name||!id)fail("이름과 아이디를 모두 입력해주세요.");
+          if(!id)fail("기사 아이디를 입력해주세요.");
+          const status=rawStatus||(routes?"출근":"");
           if(status!=="출근"&&status!=="휴무")fail("업무상태는 출근 또는 휴무여야 합니다.");
-          if(status==="휴무"&&(routes||rotation))fail("휴무 행의 회전과 업무라우트는 비워주세요.");
-          if(status==="출근"&&(!routes||compact(rotation)!==metaRotationByWave(wave)))fail("회전 또는 업무라우트를 확인해주세요.");
-          const labels=routes?routes.split(/[,，]/).map(r=>compact(r).toUpperCase()):[];
+          if(status==="휴무"&&routes)fail("휴무 행의 업무라우트는 비워주세요.");
+          if(status==="출근"&&!routes)fail("업무라우트를 입력해주세요.");
+          const labels=routes?routes.split(/[,，、\r\n]+/).map(r=>compact(r).toUpperCase()):[];
           if(labels.some(r=>!r||r!==normalizeRouteLabel(r)||isOffRoute(r)))fail("업무라우트는 쉼표로 구분해주세요.");
           count+=labels.length;
           if(count>30000)fail("라우트가 너무 많습니다. 파일을 나눠주세요.");
@@ -4198,6 +4242,7 @@
           if(camps.size>15)fail("한 번에 최대 15개 캠프까지 가능합니다.");
           rows.push({line:i+1,camp:config.camp,date,metaDate,name,id,status,labels});
         }
+        if(!columns)throw Error("업무일·캠프명·웨이브·아이디·업무라우트 열 또는 META 양식의 배정 행을 확인해주세요.");
         if(!rows.length)throw Error("스케줄이 없는 파일입니다.");
         return {start,wave,camps:[...camps],rows};
       }
@@ -4222,7 +4267,7 @@
           const account=state.accountById.get(keyOf(r.id));
           if(!account)fail(r,"기사정보에 없는 아이디입니다. "+r.id);
           const names=[account.displayName,account.exportName,account.ownerName,...(account.aliases||[])];
-          if(!names.some(n=>keyOf(n)===keyOf(r.name)))fail(r,"아이디와 이름이 일치하지 않습니다. "+r.name);
+          if(r.name&&!names.some(n=>keyOf(n)===keyOf(r.name)))fail(r,"아이디와 이름이 일치하지 않습니다. "+r.name);
           const key=personKey(r.date,r.id);
           const prior=people.get(key);
           if(prior&&prior.status!==r.status)fail(r,r.name+" 출근과 휴무가 중복됩니다.");
@@ -4337,7 +4382,7 @@
             const off=batch.rows.filter(r=>r.status==="휴무").length;
             const intro=batch.camps.join(", ")+" · "+waveLabel(batch.wave)+" · "+state.weekLabel+" · "+weekRangeLabel()+
               (batch.wave==="WAVE1"?" (META 업무일 전날)":"");
-            summary.textContent=intro+"\n"+(changes.length?
+            summary.textContent=intro+"\n엑셀 "+batch.rows.length+"행 확인 · "+(changes.length?
               "추가 "+(changes.length-cleared-replaced)+"칸 · 교체 "+replaced+"칸 · 해제 "+cleared+"칸":"변경할 배정이 없습니다.")+
               " · 동일 "+same+"칸 · 휴무 "+off+"행";
             changeList(changes);

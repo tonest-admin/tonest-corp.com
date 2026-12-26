@@ -536,8 +536,8 @@ test('Excel preview is idempotent, scoped and never persists a 휴무 row',()=>{
 test('invalid workbooks and ambiguous assignments never partly apply',()=>{
  const {parse,state,planCampImport,readMetaGrid}=uploadFixture();
  const line=uploadLine('2027-01-03');
- assert.throws(()=>readMetaGrid([['이름'],line]),/양식/);
- for(const [index,v] of [[0,'2027-02-30'],[2,'other'],[3,'없는캠프'],[4,'bad'],[6,''],[7,'unknown'],[9,'']]){
+ assert.throws(()=>readMetaGrid([['이름'],['Alice']]),/양식/);
+ for(const [index,v] of [[0,'2027-02-30'],[3,'없는캠프'],[4,'bad'],[6,''],[7,'unknown'],[9,'']]){
   const bad=line.slice();bad[index]=v;assert.throws(()=>parse(bad),/2행/);
  }
  assert.throws(()=>parse(line,uploadLine('2027-01-10')),/주차/);
@@ -591,4 +591,38 @@ test('a typed name or account selection applies once per picked cell and recalcu
  applySelectedCells(b,bob);
  assert.equal(a.value,'Bob');
  assert.equal(calls.at(-1)[2],bob);
+});
+
+test('import accepts just one assignment without validating or depending on vendor columns',()=>{
+ const {readMetaGrid,planCampImport}=uploadFixture();
+ const row=uploadLine('2027-01-03','Alice','a','101A');
+ const wrong=row.slice();wrong[1]='external';wrong[2]='000-00-00000';
+ const blank=row.slice();blank[1]='';blank[2]='';
+ const strip=arr=>arr.filter((_,i)=>i!==1&&i!==2);
+ for(const grid of [[uploadHeader,wrong],[uploadHeader,blank],[strip(uploadHeader),strip(row)],
+   [row],[strip(row)],[[],['제목'],['','사명','123'],wrong],
+   [uploadHeader,['','업체만','000'],wrong,['','업체만','000']]]){
+   const {rows}=readMetaGrid(grid);
+   assert.equal(rows.length,1);
+   assert.equal(rows[0].line,grid.indexOf(grid.find(r=>r.includes('101A')))+1);
+   const {changes}=planCampImport(rows);
+   assert.equal(changes.length,1);
+   assert.equal(changes[0].record.schedule_date,'2027-01-02');
+   assert.equal(changes[0].record.route_label,'101A');
+   assert.equal(changes[0].record.driver_coupang_id,'a');
+ }
+});
+
+test('import matches assignment columns by header and handles notes, blank rows and one rotation',()=>{
+ const {readMetaGrid,planCampImport}=uploadFixture();
+ const header=['번호','캠프','업무 일자','주/야','기사명','기사 ID','근무상태','회전','업무 라우트','업체','비고'];
+ const row=[1,'M_테스트1','2027-01-03','야간','Alice','a','출근','D1','101B','other','note'];
+ const {rows}=readMetaGrid([['배차표'],[],header,[],row]);
+ assert.equal(rows[0].line,5);
+ assert.equal(planCampImport(rows).changes[0].record.route_label,'101B');
+ const small=readMetaGrid([['아이디','캠프명','업무일','웨이브','업무라우트'],['a','M_테스트1','2027-01-03','WAVE1','101A']]);
+ assert.equal(planCampImport(small.rows).changes[0].record.driver_display_name,'Alice');
+ assert.throws(()=>readMetaGrid([header,[...row.slice(0,5),'',...row.slice(6)]]),/2행/);
+ assert.throws(()=>readMetaGrid([header,[...row.slice(0,8),'']]),/2행/);
+ assert.throws(()=>readMetaGrid([header,[...row.slice(0,6),'휴무',...row.slice(7)]]),/2행/);
 });
