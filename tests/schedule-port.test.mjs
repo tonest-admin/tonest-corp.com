@@ -65,7 +65,8 @@ test('source parity: original schedule UI functions preserved after branding',()
  assert.equal(parity.source_commit,'5d127cf124f0149113380393c74b1328c0065d29');
  assert(parity.front_functions_same_after_branding>=180);
  // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
- const intentionallyAdapted=new Set(['refreshAutoOff','closeExcelDatePicker','selectedExcelDates','updateExcelDateGenerateButton','weekDatesFromStart','closeMetaUploadDatePicker','updateMetaUploadRunButton','selectedMetaUploadDates','isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates','apiFetch','uploadMetaWorkbook','saveMultiCampSchedules','exportMultiCampMetaExcel','uploadMultiCampMeta']);
+ // Child consolidation now has a per-date edit guard. Its behavior is exercised in schedule-multi-camp.
+ const intentionallyAdapted=new Set(['normalizeUniformChildrenBeforeSave','refreshAutoOff','closeExcelDatePicker','selectedExcelDates','updateExcelDateGenerateButton','weekDatesFromStart','closeMetaUploadDatePicker','updateMetaUploadRunButton','selectedMetaUploadDates','isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates','apiFetch','uploadMetaWorkbook','saveMultiCampSchedules','exportMultiCampMetaExcel','uploadMultiCampMeta']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
@@ -296,3 +297,33 @@ test('native night preview shifts business date, not the schedule week or attend
  assert(attendance.url.searchParams.get('and').includes('2026-11-08'));
  assert(attendance.url.searchParams.get('and').includes('2026-11-14'));
 },{schedules:[{schedule_date:'2026-11-14',camp:'대구3',wave:'WAVE1',route_label:'213A',driver_display_name:'기사테스트',driver_coupang_id:'driver-test',is_active:true}]}));
+
+test('schedule/save ignores stale weekly off rows from old clients and only derives edited dates',async()=>{
+ const camp='대구3',wave='WAVE1',sun='2099-01-04',fri='2099-01-09';
+ const work=(schedule_date,route_label,driver_name='Other')=>({camp,wave,schedule_date,route_label,driver_name,is_active:true});
+ const schedules=[work(sun,'213A'),work(fri,'213A'),work(fri,'213B')];
+ const auto_off={camps:[camp],wave,week_start:sun};
+ const off=work(sun,'휴무자','Wrong');
+ await scenario(async calls=>{
+   const send=async rows=>{
+     const r=await routeWorker.fetch(request('/schedule-api/schedule/save','POST',{rows,auto_off}),env);
+     const result=await r.json();
+     assert.equal(r.status,200,JSON.stringify(result));
+     return result;
+   };
+   const writeCalls=()=>calls.filter(c=>c.url.pathname.endsWith('/tonest_schedule')&&c.method!=='GET');
+   const apply=await send([work(fri,'213A','Guest'),work(fri,'213B','Guest'),off,work(fri,'휴무자','Wrong')]);
+   assert.equal(apply.saved,3);
+   assert.deepEqual(apply.committed_rows.map(r=>r.schedule_date),[fri,fri,fri]);
+   assert.equal(apply.committed_rows.find(r=>r.route_label==='휴무자').driver_name,'기사테스트');
+   assert.deepEqual(JSON.parse(writeCalls()[0].body).map(r=>r.schedule_date),[fri,fri,fri]);
+   assert.equal((await send([off])).saved,0);
+   assert.equal((await send([])).saved,0);
+   assert.equal(writeCalls().length,1);
+   const deleted=await send([{...work(fri,'213A',null),is_active:false}]);
+   assert.equal(deleted.saved,2);
+   assert.ok(deleted.committed_rows.every(r=>r.schedule_date===fri));
+   const invalid=await routeWorker.fetch(request('/schedule-api/schedule/save','POST',{rows:[work('2099-01-12','213A')],auto_off}),env);
+   assert.equal(invalid.status,400);
+ },{schedules});
+});

@@ -34,7 +34,7 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-04-meta-night-plus-one-v2",
+          build: "2026-12-27-auto-off-edited-dates-v1",
           capabilities: { attendance: true, auto_off: true, meta_sync: true, night_meta_plus_one: true },
           time: new Date().toISOString()
         }, 200, cors);
@@ -1557,6 +1557,28 @@ function mergeAttendanceRows(base,changes){
   }
   return [...map.values()];
 }
+// Derive the write scope from actual assignments. The weekly data is read-only
+// context for checking whether a driver is working in another camp or wave.
+function automaticOffTargets(base,changes,today){
+  const previous=new Map(base.map(r=>[attendanceRowKey(r),r]));
+  const assignment=r=>{
+    const name=String(r?.driver_display_name||r?.driver_name||"").trim();
+    if(!name||r.is_active===false)return "";
+    return JSON.stringify([name,String(r.driver_coupang_id||"").trim().toLowerCase()]);
+  };
+  const targets=[],dates=new Set();
+  for(const r of changes){
+    if(!r.schedule_date||r.schedule_date<today||r.route_label==="휴무자")continue;
+    if(assignment(r)===assignment(previous.get(attendanceRowKey(r))))continue;
+    targets.push(r);
+    dates.add(r.schedule_date);
+  }
+  // A backup assignment can also change an existing automatic rest day elsewhere.
+  for(const r of base){
+    if(r.route_label==="휴무자"&&r.memo==="AUTO_OFF"&&dates.has(r.schedule_date))targets.push(r);
+  }
+  return targets;
+}
 function autoOffRows(base,changes,drivers,targets,registeredCamps,today){
   const str=v=>String(v??"").trim();
   const key=v=>str(v).normalize("NFKC").replace(/\s+/g,"").toUpperCase();
@@ -1659,12 +1681,8 @@ async function prepareAutomaticOffSave(env,requested,scope){
     throw httpError(400,"auto_off_scope_mismatch");
   // Current/future off rows are derived, not trusted from the browser.
   const changes=cleanRows.filter(r=>r.route_label!=="휴무자"||r.schedule_date<today);
-  const dates=Array.from({length:7},(_,i)=>addDays(weekStart,i));
-  const targets=camps.flatMap(camp=>dates.map(schedule_date=>({camp,wave,schedule_date})));
-  const touched=new Set(changes.map(r=>r.schedule_date));
-  // Maintain already auto-managed off rows in other camps when a backup driver's assignment changes.
-  for(const r of base)if(r.route_label==="휴무자"&&r.memo==="AUTO_OFF"&&touched.has(r.schedule_date))targets.push(r);
-  const derived=autoOffRows(base,changes,drivers,targets,registered,today).map(sanitizeScheduleRow);
+  const targets=automaticOffTargets(base,changes,today);
+  const derived=targets.length?autoOffRows(base,changes,drivers,targets,registered,today).map(sanitizeScheduleRow):[];
   const map=new Map(changes.map(r=>[attendanceRowKey(r),r]));
   for(const r of derived)map.set(attendanceRowKey(r),r);
   return [...map.values()];

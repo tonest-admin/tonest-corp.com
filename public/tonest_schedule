@@ -2822,6 +2822,8 @@
           if(parent?.isOff || !Array.isArray(parent?.children) || !parent.children.length)continue;
 
           for(const date of state.weekDates){
+            if(!state.dirty.has(scheduleKey(date,parent.label))&&
+               !parent.children.some(child=>state.dirty.has(scheduleKey(date,child.label))))continue;
             const childValues=parent.children.map(child=>clean(valueForCell(date,child.label)));
             if(childValues.some(value=>!value))continue;
 
@@ -3068,6 +3070,28 @@
         }
         return [...map.values()];
       }
+      // Derive the write scope from actual assignments. The weekly data is read-only
+      // context for checking whether a driver is working in another camp or wave.
+      function automaticOffTargets(base,changes,today){
+        const previous=new Map(base.map(r=>[attendanceRowKey(r),r]));
+        const assignment=r=>{
+          const name=String(r?.driver_display_name||r?.driver_name||"").trim();
+          if(!name||r.is_active===false)return "";
+          return JSON.stringify([name,String(r.driver_coupang_id||"").trim().toLowerCase()]);
+        };
+        const targets=[],dates=new Set();
+        for(const r of changes){
+          if(!r.schedule_date||r.schedule_date<today||r.route_label==="휴무자")continue;
+          if(assignment(r)===assignment(previous.get(attendanceRowKey(r))))continue;
+          targets.push(r);
+          dates.add(r.schedule_date);
+        }
+        // A backup assignment can also change an existing automatic rest day elsewhere.
+        for(const r of base){
+          if(r.route_label==="휴무자"&&r.memo==="AUTO_OFF"&&dates.has(r.schedule_date))targets.push(r);
+        }
+        return targets;
+      }
       function autoOffRows(base,changes,drivers,targets,registeredCamps,today){
         const str=v=>String(v??"").trim();
         const key=v=>str(v).normalize("NFKC").replace(/\s+/g,"").toUpperCase();
@@ -3148,20 +3172,23 @@
       }
       function attendanceToday(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10)}
 
-      function refreshAutoOff(updateInputs=false,explicitSave=false){
+      function refreshAutoOff(updateInputs=false){
         if(!Array.isArray(state.attendanceRows)||state.activeMultiCamp||state.metaUploadBusy)return;
         const entries=multipleCampMode()?state.multiCampData:[null];
+        const today=attendanceToday();
         for(const entry of entries){
           const dirty=entry?entry.context.dirty:state.dirty;
-          for(const [k,r] of dirty)if(r._autoOff)dirty.delete(k);
+          // Pasted or previously derived rest days are never assignment edits.
+          for(const [k,r] of dirty){
+            if(r._autoOff||(r.route_label==="휴무자"&&r.schedule_date>=today))dirty.delete(k);
+          }
         }
         if(multipleCampMode())collectMultiCampDirty();
-        const targets=state.camps.flatMap(camp=>state.weekDates.map(schedule_date=>({camp,wave:state.wave,schedule_date})));
-        // A read/render must not create unsaved edits from a changed driver roster.
-        // Recalculate derived off-duty rows only after a real schedule edit or
-        // an explicit Save. On a clean load, render the persisted schedule.
-        const generated=(explicitSave||state.dirty.size>0)
-          ?autoOffRows(state.attendanceRows,[...state.dirty.values()],state.driversRaw,targets,CONFIG.camps,attendanceToday())
+        const changes=[...state.dirty.values()];
+        const targets=changes.length?automaticOffTargets(state.attendanceRows,changes,today)
+          .filter(r=>r.wave===state.wave&&state.camps.includes(r.camp)&&state.weekDates.includes(r.schedule_date)):[];
+        const generated=targets.length
+          ?autoOffRows(state.attendanceRows,changes,state.driversRaw,targets,CONFIG.camps,today)
           :[];
         for(const r of generated){
           const entry=multipleCampMode()?entries.find(e=>e.camp===r.camp):null;
@@ -3246,7 +3273,7 @@
           render();
 
           setState(attendanceRows===null?"warn":"ok",attendanceRows===null?"WARN":"READY");
-          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 계정 ${state.driverAccounts.length}개${attendanceRows===null?" · 자동 휴무/META 일시 중지":""}`);
+          setStatus(`조회 완료: 라우트 ${state.routeParents.filter(r=>!r.isOff).length}개 / 스케줄 ${state.schedules.length}개 / 기사 검색용 계정 ${state.driverAccounts.length}개${attendanceRows===null?" · 자동 휴무/META 일시 중지":""}`);
           return true;
         }catch(e){
           console.error(e);
@@ -4239,7 +4266,7 @@
 
       async function saveMultiCampSchedules(){
         if(state.savingMulti||state.loading||state.metaUploadBusy)return;
-        refreshAutoOff(false,true);
+        refreshAutoOff();
         if(!state.multiCampData.length){alert("먼저 불러오기를 해주세요.");return}
         if(!state.dirty.size){alert("저장할 변경사항이 없습니다.");return}
         hideSuggest();
@@ -4285,7 +4312,7 @@
       async function saveAll(){
         if(state.metaUploadBusy||state.loading||state.savingMulti)return;
         if(multipleCampMode())return saveMultiCampSchedules();
-        refreshAutoOff(false,true);
+        refreshAutoOff();
         if(!state.camp||!state.weekDates.length){alert("먼저 불러오기를 해주세요.");return}
 
         try{
@@ -4950,14 +4977,18 @@
       function selectedMultiMetaTargets(){
         return selectedCampDateTargets(els.metaUploadDateList);
       }
+      function metaAttendanceSummary(rows){
+        const working=rows.filter(r=>r.status==="출근").length;
+        const off=rows.filter(r=>r.status==="휴무").length;
+        return `출근 ${working}명 · 휴무 ${off}명`;
+      }
       function renderCampDatePicker(list,onChange,mode){
         list.classList.add("metaMultiList");
         list.innerHTML=state.multiCampData.map((entry,index)=>withMultiCamp(entry,()=>{
           const dates=state.weekDates.map(date=>{
             const status=metaDayStatus(date);
             const rows=collectMetaSampleRows({scheduleDates:[date],validateIds:false});
-            const workCount=rows.filter(r=>r.status==="출근").length;
-            const label="메타 업무일 "+mdLabel(metaUploadDateForScheduleDate(date))+" · 출근 "+workCount+"명"+(mode==="excel"?" · "+rows.length+"행":"");
+            const label="메타 업무일 "+mdLabel(metaUploadDateForScheduleDate(date))+" · "+metaAttendanceSummary(rows)+(mode==="excel"?" · "+rows.length+"행":"");
             return `<button type="button" class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" data-camp-index="${index}" data-date="${esc(date)}" aria-pressed="false">${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span><small>${esc(label)}</small></button>`;
           }).join("");
           return `<section class="metaCampGroup"><div class="metaCampTitle"><strong>${esc(entry.camp)} / ${esc(waveLabel(state.wave))}</strong><div><button type="button" data-meta-select="pending">업데이트 필요 선택</button><button type="button" data-meta-select="all">전체 선택</button><button type="button" data-meta-select="none">해제</button></div></div><div class="metaCampDates">${dates}</div></section>`;
@@ -4993,12 +5024,12 @@
         els.metaUploadDateDesc.textContent=`${state.camps.join(", ") || "-"} / ${waveLabel(state.wave)} / ${weekRangeLabel()} · 전송할 일자를 하나 이상 선택하세요. 선택한 날짜는 순서대로 처리하며, 각 업무일의 기존 등록자를 전부 휴무 처리한 뒤 현재 투네스트 스케줄을 다시 업로드합니다.`;
         els.metaUploadDateList.innerHTML=state.weekDates.map(date=>{
           const metaDate=metaUploadDateForScheduleDate(date);
-          const count=countMetaRowsForScheduleDate(date);
+          const rows=collectMetaSampleRows({scheduleDates:[date],validateIds:false});
           const status=metaUploadDayStatus(date);
           return `
             <button class="excelDateOption ${status.kind==="pending"?"metaDatePending":""}" type="button" data-date="${esc(date)}" aria-pressed="false">
               ${esc(dateLabel(date))}<span class="metaDateStatus ${status.kind}">${esc(status.label)}${status.count?" · "+status.count+"건":""}</span>
-              <small>메타 업무일 ${esc(mdLabel(metaDate))} · 출근 ${count.toLocaleString("ko-KR")}명</small>
+              <small>메타 업무일 ${esc(mdLabel(metaDate))} · ${metaAttendanceSummary(rows)}</small>
               ${status.detail?`<small class="metaCampBreakdown">${esc(status.detail)}</small>`:""}
             </button>
           `;
@@ -5276,7 +5307,7 @@
             return {selectedDate,metaDate,resetCount:resetRows.length,actualCount:0,summary};
           }
 
-          setStatus(`현재 투네스트 스케줄 ${actualRows.length}명 업로드 중...`);
+          setStatus(`투네스트 스케줄 업로드 중 · ${metaAttendanceSummary(actualRows)}`);
           const actualWb=buildMetaUploadWorkbook(actualRows,META_WORK_STATUS);
           const actualUpload=await uploadMetaWorkbook({
             wb:actualWb,
@@ -5301,7 +5332,7 @@
           await advanceActualUpdateDate(metaDate);
           const summary=metaWorkflowSummary(actualResult);
           setStatus(`메타어드민 전송 완료: 기존 ${resetRows.length}명 정리 / 출근 ${workingRows.length}명 · 휴무 ${offRows.length}명 / ${summary}`);
-          if(!batch)alert(`메타어드민 전송이 완료되었습니다.\n\n${state.camp} / ${waveLabel(state.wave)} / ${dateLabel(selectedDate)}\n기존 등록 휴무 처리: ${resetRows.length}명\n신규 스케줄: ${actualRows.length}명\n\n${summary}`);
+          if(!batch)alert(`메타어드민 전송이 완료되었습니다.\n\n${state.camp} / ${waveLabel(state.wave)} / ${dateLabel(selectedDate)}\n기존 출근 등록 초기화 ${resetRows.length}명\n새 스케줄 · ${metaAttendanceSummary(actualRows)}\n\n${summary}`);
           return {selectedDate,metaDate,resetCount:resetRows.length,actualCount:workingRows.length,offCount:offRows.length,summary};
         }catch(e){
           console.error("[meta upload]",e);
@@ -5396,7 +5427,7 @@
                 const saved=await apiFetch("/schedule/update-status",{method:"POST",body:JSON.stringify({camp:plan.camp,wave,actual_update_date:plan.metaDate,fake_update_date:current?.fake_update_date||null})});
                 plan.entry.updateStatus=saved.update_status||{actual_update_date:plan.metaDate};
               }
-              done.push(plan.camp+" "+date);
+              done.push(plan.camp+" "+date+" · "+(plan.actual.length?metaAttendanceSummary(plan.actual):"기존 출근 "+plan.reset.length+"명 휴무 처리 · 새 배차 없음"));
             }
           }
           setStatus("메타어드민 복수 캠프 전송 완료: "+done.length+"건");
@@ -5429,8 +5460,8 @@
 
         const preview=dates.map(date=>{
           const metaDate=metaUploadDateForScheduleDate(date);
-          const count=countMetaRowsForScheduleDate(date);
-          return `${dateLabel(date)} · 업무일 ${mdLabel(metaDate)} · ${count}행(출근·휴무 포함)`;
+          const rows=collectMetaSampleRows({scheduleDates:[date],validateIds:false});
+          return `${dateLabel(date)} · 업무일 ${mdLabel(metaDate)} · ${metaAttendanceSummary(rows)}`;
         }).join("\n");
 
         const ok=confirm(
@@ -5458,7 +5489,8 @@
             if(result)results.push(result);
           }
 
-          const lines=results.map(r=>`${dateLabel(r.selectedDate)} · 기존 ${r.resetCount}명 휴무 → 출근 ${r.actualCount}명 등록`);
+          const lines=results.map(r=>`${dateLabel(r.selectedDate)} · `+(r.offCount==null?r.summary:
+            `기존 출근 ${r.resetCount}명 초기화 → 새 스케줄 출근 ${r.actualCount}명 · 휴무 ${r.offCount}명`));
           setStatus(`메타어드민 일괄 전송 완료: ${results.length}/${dates.length}일`);
           alert(`메타어드민 전송이 완료되었습니다.\n\n${lines.join("\n")}`);
         }catch(e){

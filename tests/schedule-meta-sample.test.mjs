@@ -200,3 +200,25 @@ test('native apply verification checks working roster, not inactive off-duty row
   assert(worker.includes('preview.actual_rows.filter(r=>r.status!=="휴무")'));
   assert(worker.includes('weekStart:week.dateFrom,weekEnd:week.dateTo'));
 });
+
+test('88 search accounts do not become 88 reset or apply rows in a two-person week',()=>{
+  const directory=Array.from({length:88},(_,i)=>({name:'Driver'+i,id:'account'+i}));
+  const date='2027-01-08';
+  const {ctx}=frontState({
+    state:{camp:'테스트1',wave:'WAVE1',weekDates:[date],driverAccounts:directory,attendanceRows:[]},
+    collectMetaRows:()=>[{...directory[0],date,routes:['101A','101B']}],
+    valueForCell:()=>directory[1].name,resolveMetaAdminExportIdentity:name=>directory.find(a=>a.name===name),
+    normalizeWave:w=>w,addDays,metaCampName:clean,metaRotationByWave:()=>1,
+    META_VENDOR_NAME:'Test',META_BUSINESS_NO:'001',META_WORK_STATUS:'출근',window:{},
+    XLSX:{utils:{book_new:()=>({}),aoa_to_sheet:rows=>({rows}),book_append_sheet:(wb,ws)=>{wb.sheet=ws;}}}
+  });
+  const api=evaluate(front,['collectMetaSampleRows','metaAttendanceSummary','filterCrossCampMetaOff','metaResetRowsFromCurrent','buildMetaUploadWorkbook','forceMetaAdminCellTypes','metaUploadDateForScheduleDate'],ctx);
+  const reset=api.metaResetRowsFromCurrent({all_people:directory,registered_people:[directory[0]]},'2027-01-09');
+  assert.deepEqual(Array.from(reset,r=>r.id),['account0']);
+  const actual=api.collectMetaSampleRows({scheduleDates:[date]});
+  assert.equal(api.metaAttendanceSummary(actual),'출근 1명 · 휴무 1명');
+  const rows=api.buildMetaUploadWorkbook(actual,'출근').sheet.rows.slice(1);
+  assert.deepEqual(Array.from(rows,r=>[r[0],r[6],r[7],r[9]]),[
+    ['2027-01-09','account0','출근','101A,101B'],['2027-01-09','account1','휴무','']
+  ]);
+});
