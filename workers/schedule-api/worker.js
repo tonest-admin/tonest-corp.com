@@ -34,8 +34,8 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-27-auto-off-edited-dates-v1",
-          capabilities: { attendance: true, auto_off: true, meta_sync: true, night_meta_plus_one: true },
+          build: "2026-12-27-off-display-only-v1",
+          capabilities: { attendance: true, auto_off: true, off_display_only: true, meta_sync: true, night_meta_plus_one: true },
           time: new Date().toISOString()
         }, 200, cors);
       }
@@ -92,7 +92,8 @@ export default {
           routes,
           schedules,
           drivers,
-          meta_sync:syncAfter.map(r=>({...r,revision:before.get(r.schedule_date)===r.revision?r.revision:null})),
+          meta_sync:syncAfter.map(r=>({...r,removed_routes:(r.removed_routes||[]).filter(label=>nativeMetaNormalizeRoute(label)!=="휴무자"),
+            revision:before.get(r.schedule_date)===r.revision?r.revision:null})),
           update_status: updateStatus
         }, 200, cors);
       }
@@ -153,7 +154,9 @@ export default {
 
         const body = await readJson(request);
         const requested = Array.isArray(body.rows) ? body.rows : [];
-        const rows=body.auto_off?await prepareAutomaticOffSave(env,requested,body.auto_off):requested;
+        // Older web and mobile clients may send rest rows, even without a scope.
+        const assignments=requested.filter(isAssignment);
+        const rows=body.auto_off?await prepareAssignmentSave(env,assignments,body.auto_off):assignments;
         const result = await saveScheduleRows(env, rows, auth);
 
         return json({
@@ -1544,108 +1547,13 @@ async function selectSchedules(env, { camp, wave, weekStart, weekEnd }) {
     });
   }
 
-  return Array.isArray(data) ? data : [];
+  return Array.isArray(data) ? data.filter(isAssignment) : [];
 }
 
+function isAssignment(row){
+  return nativeMetaNormalizeRoute(row.route_label)!=="휴무자";
+}
 function attendanceRowKey(r){return [r.schedule_date,r.camp,r.wave,String(r.route_label||"").trim().toUpperCase()].join("||")}
-function mergeAttendanceRows(base,changes){
-  const map=new Map((base||[]).map(r=>[attendanceRowKey(r),r]));
-  for(const r of changes||[]){
-    const k=attendanceRowKey(r);
-    if(r.is_active===false||!String(r.driver_display_name||r.driver_name||"").trim())map.delete(k);
-    else map.set(k,r);
-  }
-  return [...map.values()];
-}
-// Derive the write scope from actual assignments. The weekly data is read-only
-// context for checking whether a driver is working in another camp or wave.
-function automaticOffTargets(base,changes,today){
-  const previous=new Map(base.map(r=>[attendanceRowKey(r),r]));
-  const assignment=r=>{
-    const name=String(r?.driver_display_name||r?.driver_name||"").trim();
-    if(!name||r.is_active===false)return "";
-    return JSON.stringify([name,String(r.driver_coupang_id||"").trim().toLowerCase()]);
-  };
-  const targets=[],dates=new Set();
-  for(const r of changes){
-    if(!r.schedule_date||r.schedule_date<today||r.route_label==="휴무자")continue;
-    if(assignment(r)===assignment(previous.get(attendanceRowKey(r))))continue;
-    targets.push(r);
-    dates.add(r.schedule_date);
-  }
-  // A backup assignment can also change an existing automatic rest day elsewhere.
-  for(const r of base){
-    if(r.route_label==="휴무자"&&r.memo==="AUTO_OFF"&&dates.has(r.schedule_date))targets.push(r);
-  }
-  return targets;
-}
-function autoOffRows(base,changes,drivers,targets,registeredCamps,today){
-  const str=v=>String(v??"").trim();
-  const key=v=>str(v).normalize("NFKC").replace(/\s+/g,"").toUpperCase();
-  const tokens=v=>str(v).replace(/[\u318d\u119e\uFE00-\uFE0F\u20E3\u{E0100}-\u{E01EF}]/gu," ").normalize("NFKC").split(/[^\p{L}\p{N}\p{M}]+/u).filter(Boolean).map(x=>x.toUpperCase());
-  const catalog=new Map((registeredCamps||[]).map(v=>[tokens(v?.camp??v).join(""),str(v?.camp??v)]));
-  const maxLength=Math.max(0,...[...catalog.keys()].map(k=>k.length));
-  const memberships=v=>{
-    const parts=tokens(v),result=new Set();
-    for(let i=0;i<parts.length;){
-      let code="",found="",used=1;
-      for(let j=i;j<parts.length;j++){code+=parts[j];if(code.length>maxLength)break;if(catalog.has(code)){found=catalog.get(code);used=j-i+1}}
-      if(found)result.add(found);
-      i+=used;
-    }
-    return result;
-  };
-  const waves=v=>{
-    if(/^(주야|야주|주\/야|야\/주|주간야간|야간주간)$/.test(key(v)))return ["WAVE1","WAVE2"];
-    const vals=tokens(v),out=[];
-    if(vals.some(x=>["야간","야","WAVE1","W1","NIGHT","N"].includes(x)))out.push("WAVE1");
-    if(vals.some(x=>["주간","주","WAVE2","W2","DAY","D"].includes(x)))out.push("WAVE2");
-    return out;
-  };
-  const rawId=v=>str(v).split(/[\s(（\[]/)[0];
-  const id=v=>key(rawId(v));
-  const active=r=>r.is_active!==false&&!!str(r.driver_display_name||r.driver_name);
-  const groupKey=r=>[r.schedule_date,r.camp,r.wave].join("||");
-  const initial=new Map((base||[]).map(r=>[attendanceRowKey(r),r]));
-  const merged=mergeAttendanceRows(base,changes);
-  const planned=new Set([...(base||[]),...merged].filter(active).map(groupKey));
-  const work=merged.filter(r=>active(r)&&key(r.route_label)!=="휴무자");
-  const labels=new Set(work.map(attendanceRowKey)),workingByDay=new Map();
-  for(const row of work){
-    const label=key(row.route_label);
-    if(/^[0-9]{3}[A-Z][0-9]{2}$/.test(label)&&labels.has(attendanceRowKey({...row,route_label:label.slice(0,4)})))continue;
-    if(!workingByDay.has(row.schedule_date))workingByDay.set(row.schedule_date,{ids:new Set(),names:new Set(),owners:new Set(),pks:new Set()});
-    const day=workingByDay.get(row.schedule_date),account=id(row.driver_coupang_id);
-    if(account)day.ids.add(account);
-    if(row.driver_pk!=null)day.pks.add(String(row.driver_pk));
-    if(key(row.driver_owner_name)&&(!account||row.driver_account_type==="서브계정"))day.owners.add(key(row.driver_owner_name));
-    if(!account)for(const v of [row.driver_display_name,row.driver_name,row.driver_owner_name,row.driver_export_name])if(key(v))day.names.add(key(v));
-  }
-  const roster=(drivers||[]).filter(d=>d.is_resigned!==true&&d.is_sub_account_row!==true&&d.is_global_sub_account!==true&&
-    !/퇴사|퇴직|서브|SUB|RESIGNED|RETIRED|INACTIVE/i.test(str(d.position_title))&&str(d.person_name||d.name))
-    .map(d=>({name:str(d.person_name||d.name),account:id(d.coupang_id),rawId:rawId(d.coupang_id),pk:d.pk_id==null?"":String(d.pk_id),
-      camps:memberships(d.camp_code||d.camp),waves:waves(d.wave_raw||d.wave),hire:str(d.hire_date).slice(0,10),end:str(d.resignation_scheduled_date).slice(0,10)}));
-  const seen=new Set(),out=[];
-  for(const target of targets||[]){
-    const date=target.schedule_date,camp=target.camp,wave=target.wave,g=groupKey(target);
-    if(!date||date<today||!camp||!wave||seen.has(g)||!planned.has(g))continue;
-    seen.add(g);
-    const eligible=roster.filter(d=>d.camps.has(camp)&&d.waves.includes(wave)&&(!d.hire||d.hire<=date)&&(!d.end||d.end>=date));
-    if(!eligible.length)continue;
-    const day=workingByDay.get(date);
-    const off=eligible.filter(d=>!day||!((d.account&&day.ids.has(d.account))||(d.pk&&day.pks.has(d.pk))||
-      day.owners.has(key(d.name))||day.names.has(key(d.name))));
-    const people=[...new Map(off.map(d=>[key(d.name),d])).values()].sort((a,b)=>a.name.localeCompare(b.name,"ko"));
-    const row={schedule_date:date,camp,wave,route_label:"휴무자"},prior=initial.get(attendanceRowKey(row)),value=people.map(d=>d.name).join(",");
-    const sorted=v=>str(v).split(/[,/、，\n]+/).map(key).filter(Boolean).sort().join(",");
-    if(sorted(prior?.is_active===false?"":prior?.driver_display_name||prior?.driver_name)===sorted(value))continue;
-    const one=people.length===1?people[0]:null;
-    out.push({...row,driver_name:value||null,driver_display_name:value||null,
-      driver_owner_name:one?.name||null,driver_export_name:one?.name||null,driver_coupang_id:one?.rawId||null,
-      driver_account_type:one?"본계정":null,row_order:0,cell_color:null,memo:"AUTO_OFF",is_active:!!value});
-  }
-  return out;
-}
 function filterCrossCampMetaOff(rows,attendanceRows,camp,wave){
   if(!Array.isArray(attendanceRows))return rows;
   const key=v=>String(v??"").trim().normalize("NFKC").replace(/\s+/g,"").toUpperCase();
@@ -1657,36 +1565,31 @@ function filterCrossCampMetaOff(rows,attendanceRows,camp,wave){
       (r.driver_account_type==="서브계정"&&key(r.driver_owner_name)===key(row.name))
     )));
 }
-function attendanceToday(){return new Date(Date.now()+9*3600000).toISOString().slice(0,10)}
 
 async function selectAttendanceWeek(env,weekStart){
   const weekEnd=addDays(weekStart,6),rows=[];
   for(let offset=0;offset<20000;offset+=500){
     const page=await supabaseSelect(env,TABLE_SCHEDULE,{select:"schedule_date,camp,wave,route_label,driver_name,driver_display_name,driver_owner_name,driver_export_name,driver_coupang_id,driver_account_type,driver_pk,is_active,memo,row_order,updated_at",and:"(schedule_date.gte."+weekStart+",schedule_date.lte."+weekEnd+")",order:"schedule_date.asc,camp.asc,wave.asc,route_label.asc,id.asc",limit:"500",offset:String(offset)});
-    rows.push(...page);
+    rows.push(...page.filter(isAssignment));
     if(page.length<500)return rows;
   }
   throw httpError(422,"attendance_week_too_large");
 }
-async function prepareAutomaticOffSave(env,requested,scope){
+async function prepareAssignmentSave(env,requested,scope){
   const weekStart=normalizeDate(scope?.week_start),wave=clean(scope?.wave);
   const camps=[...new Set((Array.isArray(scope?.camps)?scope.camps:[]).map(clean).filter(Boolean))];
   if(!weekStart||!["WAVE1","WAVE2"].includes(wave)||!camps.length||camps.length>15)throw httpError(400,"invalid_auto_off_scope");
-  const weekEnd=addDays(weekStart,6),today=attendanceToday();
-  const [base,drivers,config]=await Promise.all([selectAttendanceWeek(env,weekStart),selectDrivers(env),tenantScheduleConfig(env)]);
+  const weekEnd=addDays(weekStart,6);
+  const config=await tenantScheduleConfig(env);
   const registered=config.camps.map(c=>c.camp);
   if(camps.some(c=>!registered.includes(c)))throw httpError(400,"unknown_schedule_camp");
   const cleanRows=requested.map(sanitizeScheduleRow);
   if(cleanRows.some(r=>!camps.includes(r.camp)||r.wave!==wave||!r.schedule_date||r.schedule_date<weekStart||r.schedule_date>weekEnd))
     throw httpError(400,"auto_off_scope_mismatch");
-  // Current/future off rows are derived, not trusted from the browser.
-  const changes=cleanRows.filter(r=>r.route_label!=="휴무자"||r.schedule_date<today);
-  const targets=automaticOffTargets(base,changes,today);
-  const derived=targets.length?autoOffRows(base,changes,drivers,targets,registered,today).map(sanitizeScheduleRow):[];
-  const map=new Map(changes.map(r=>[attendanceRowKey(r),r]));
-  for(const r of derived)map.set(attendanceRowKey(r),r);
+  const map=new Map(cleanRows.map(r=>[attendanceRowKey(r),r]));
   return [...map.values()];
 }
+
 async function selectDrivers(env) {
   return supabaseSelect(env, TABLE_INFO, {
     select: "pk_id,person_name,coupang_id,camp_code,wave,position_title,is_resigned,sub_account_info,hire_date,resignation_scheduled_date",

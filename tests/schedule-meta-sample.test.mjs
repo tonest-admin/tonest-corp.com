@@ -222,3 +222,11 @@ test('88 search accounts do not become 88 reset or apply rows in a two-person we
     ['2027-01-09','account0','출근','101A,101B'],['2027-01-09','account1','휴무','']
   ]);
 });
+
+test('a display-only rest name cannot expand the META roster beyond assigned accounts',()=>{
+  const {state,ctx}=frontState({valueForCell:()=>''});
+  state.offByCell=new Map([['2026-11-08||대구3||WAVE1||휴무자','Bob,Carol']]);
+  const {collectMetaSampleRows}=evaluate(front,['collectMetaSampleRows'],ctx);
+  const rows=collectMetaSampleRows({scheduleDates:['2026-11-08']});
+  assert.deepEqual(Array.from(rows,r=>[r.id,r.status]),[['alice','출근'],['bob','휴무']]);
+});

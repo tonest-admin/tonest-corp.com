@@ -223,11 +223,14 @@ test('automatic off is scoped to planned dates and excludes backup working in an
  const work=(camp,name,wave='WAVE1')=>({schedule_date:date,camp,wave,route_label:'112A',driver_name:name,driver_coupang_id:name.toLowerCase(),is_active:true});
  const base=[work('광주1','Bob'),work('광주2','Alice')];
  const targets=[{schedule_date:date,camp:'광주1',wave:'WAVE1'},{schedule_date:future,camp:'광주1',wave:'WAVE1'}];
- const rows=autoOffRows(base,[],drivers,targets,camps,'2026-12-04');
- assert.equal(rows.length,1);assert.equal(rows[0].driver_display_name,'Carol');assert.equal(rows[0].memo,'AUTO_OFF');
- const noOff=autoOffRows([...base,rows[0]], [work('광주2','Carol','WAVE2')],drivers,targets,camps,'2026-12-04');
- assert.equal(noOff[0].is_active,false);
- assert.equal(autoOffRows(base,[],drivers,targets,camps,'2026-12-29').length,0);
+ const rows=autoOffRows(base,[],drivers,targets,camps);
+ assert.equal(rows.length,1);assert.equal(rows[0].driver_display_name,'Carol');assert.equal(rows[0].memo,undefined);
+ const noOff=autoOffRows([...base,rows[0]], [work('광주2','Carol','WAVE2')],drivers,targets,camps);
+ assert.equal(noOff.length,0);
+ // A previously planned day still displays its off-duty roster after midnight.
+ assert.equal(autoOffRows(base,[],drivers,targets,camps)[0].driver_display_name,'Carol');
+ assert.equal(autoOffRows(base,[{...base[0],is_active:false}],drivers,targets,camps).length,0);
+ assert.equal(autoOffRows(base,[],drivers.map(d=>({...d,eligible_dates:[]})),targets,camps).length,0);
 });
 test('multi META transfers reset all camps before applying and verify all before advancing',()=>{
  const source=src.get('uploadMultiCampMeta');
@@ -314,13 +317,14 @@ test('read-only week load never inserts derived off-duty changes into dirty stat
    const empty={camp:'대구2',context:{dirty:new Map()}};
    const state={camp:multi?'':'대구3',camps:multi?['대구2','대구3']:['대구3'],wave,weekDates:[date],
      attendanceRows:base,driversRaw:drivers,dirty:new Map(),multiCampData:multi?[empty,entry]:[]};
-   const fns=build(['attendanceRowKey','mergeAttendanceRows','automaticOffTargets','autoOffRows','collectMultiCampDirty','refreshAutoOff'],{state,CONFIG:{camps},multipleCampMode:()=>multi,attendanceToday:()=>date});
+   const fns=build(['attendanceRowKey','mergeAttendanceRows','autoOffRows','collectMultiCampDirty','refreshAutoOff'],{state,CONFIG:{camps},multipleCampMode:()=>multi});
    const dirty=multi?entry.context.dirty:state.dirty;
-   // The roster really does disagree with the persisted off-duty row.
-   assert.equal(fns.autoOffRows(base,[],drivers,[{camp:'대구3',wave,schedule_date:date}],camps,date)[0].driver_name,'Bob,Carol');
+   // A legacy record must not suppress live calculation.
+   assert.equal(fns.autoOffRows(base,[],drivers,[{camp:'대구3',wave,schedule_date:date}],camps)[0].driver_display_name,'Bob,Carol');
    fns.refreshAutoOff();fns.refreshAutoOff();
+   assert.equal(state.offByCell.get(generatedKey),'Bob,Carol');
    assert.equal(state.dirty.size,0);assert.equal(dirty.size,0);
-   // Neither a clean Save nor a stale auto-generated row authorizes a roster rebuild.
+   // A clean Save and a stale off row both leave the payload empty.
    fns.refreshAutoOff();
    assert.equal(state.dirty.size,0);
    dirty.set(generatedKey,{...base[1],driver_name:'Bob,Carol',_autoOff:true});
@@ -331,11 +335,12 @@ test('read-only week load never inserts derived off-duty changes into dirty stat
    dirty.set(fns.attendanceRowKey(change),change);
    if(multi)fns.collectMultiCampDirty();
    fns.refreshAutoOff();
-   assert.equal(dirty.get(generatedKey).driver_name,'Alice,Carol');
-   assert.equal(state.dirty.size,2);
+   assert.equal(state.offByCell.get(generatedKey),'Alice,Carol');
+   assert.equal(dirty.has(generatedKey),false);
+   assert.equal(state.dirty.size,1);
  }
 });
-test('save and render use the same edit-scoped off-duty calculation',()=>{
+test('save and render keep derived rest days outside the change set',()=>{
  assert.match(src.get('saveAll'),/refreshAutoOff\(\)/);
  assert.match(src.get('saveMultiCampSchedules'),/refreshAutoOff\(\)/);
  assert.match(src.get('render'),/refreshAutoOff\(\)/);
@@ -359,25 +364,36 @@ test('a Friday reassignment leaves the other days and an unedited second camp al
    const dirty=new Map(),second=new Map();
    const state={camp:multi?'':camp,camps:multi?[camp,other]:[camp],wave,weekDates,attendanceRows:base,driversRaw,dirty:multi?new Map():dirty,
      multiCampData:multi?[{camp,context:{dirty}},{camp:other,context:{dirty:second}}]:[]};
-   const fns=build(['attendanceRowKey','mergeAttendanceRows','automaticOffTargets','autoOffRows','collectMultiCampDirty','refreshAutoOff',
+   const fns=build(['attendanceRowKey','mergeAttendanceRows','autoOffRows','collectMultiCampDirty','refreshAutoOff',
      'savedMetaPendingRoutes','metaDayStatus'],
-     {state,CONFIG:{camps:[camp,other]},multipleCampMode:()=>multi,attendanceToday:()=>weekDates[0],normalizeRouteLabel});
+     {state,CONFIG:{camps:[camp,other]},multipleCampMode:()=>multi,normalizeRouteLabel});
+   const off=(day,site=camp)=>state.offByCell.get(weekDates[day]+'||'+site+'||'+wave+'||휴무자')||'';
+   fns.refreshAutoOff();
+   assert.equal(state.dirty.size,0);
+   assert.deepEqual(weekDates.map((_,i)=>off(i)),['Bob','','Alice','Alice','','Alice','']);
+   if(multi)assert.equal(off(5,other),'Fourth');
    for(const r of ['202A','202B']){const changed=row(5,r,'Guest');dirty.set(fns.attendanceRowKey(changed),changed);}
    for(let i=0;i<2;i++){
      fns.refreshAutoOff();
-     assert.deepEqual([...state.dirty.values()].map(r=>r.schedule_date),[fri,fri,fri]);
+     assert.deepEqual([...state.dirty.values()].map(r=>r.schedule_date),[fri,fri]);
      assert.equal(second.size,0);
-     assert.equal([...dirty.values()].find(r=>r.route_label==='휴무자').driver_name,'Alice,Bob');
+     assert.equal(off(5),'Alice,Bob');
+     assert.equal(off(0),'Bob');
    }
    const saved=[...dirty.values()].map(r=>({...r,meta_uploaded:false}));
-   assert.deepEqual(weekDates.map(d=>fns.metaDayStatus(d,saved,[],true).count),[0,0,0,0,0,3,0]);
+   assert.deepEqual(weekDates.map(d=>fns.metaDayStatus(d,saved,[],true).count),[0,0,0,0,0,2,0]);
    const tuesday=row(2,'202A','Guest');
    dirty.set(fns.attendanceRowKey(tuesday),tuesday);
    fns.refreshAutoOff();
-   assert.deepEqual([...state.dirty.values()].filter(r=>r._autoOff).map(r=>r.schedule_date).sort(),[weekDates[2],fri]);
+   assert.equal(off(2),'Alice'); // Bob still has his second route.
+   const secondRoute=row(2,'202B','Guest');
+   dirty.set(fns.attendanceRowKey(secondRoute),secondRoute);
+   fns.refreshAutoOff();
+   assert.equal(off(2),'Alice,Bob');assert.equal(off(5),'Alice,Bob');
    dirty.set(fns.attendanceRowKey(tuesday),row(2,'202A','Bob'));
    fns.refreshAutoOff();
-   assert.deepEqual([...state.dirty.values()].filter(r=>r._autoOff).map(r=>r.schedule_date),[fri]);
+   assert.equal(off(2),'Alice');assert.equal(off(5),'Alice,Bob');
+   assert(![...state.dirty.values()].some(r=>r.route_label==='휴무자'));
  }
 });
 
@@ -397,17 +413,49 @@ test('uniform child consolidation is limited to the route and date being edited'
  assert.equal(state.dirty.has(scheduleKey(other,'101A')),false);
 });
 
-test('backup changes maintain an existing automatic rest day in another wave on the same date only',()=>{
+test('legacy off-duty flags and removed rest labels never hide genuine pending route changes',()=>{
+ const date=dates[0],state={schedules:[{schedule_date:date,route_label:'101A',meta_uploaded:true},
+    {schedule_date:date,route_label:'휴무자',meta_uploaded:false}],
+    metaSync:[{schedule_date:date,revision:'r1',removed_routes:['휴무자']}],metaSyncReady:true,expanded:new Set()};
+ const api=build(['savedMetaPendingRoutes','metaDayStatus','metaCellPending'],{state,normalizeRouteLabel});
+ assert.equal(api.metaDayStatus(date).kind,'done');
+ assert.equal(api.metaCellPending(date,{label:'휴무자'}),false);
+ state.metaSync[0].removed_routes.push('202A','202B');
+ assert.deepEqual([...api.savedMetaPendingRoutes(date)],['202A','202B']);
+ assert.equal(api.metaDayStatus(date).count,2);
+ state.metaSync[0].removed_routes=['휴무자'];state.metaSync[0].pending_workflow_id='job';
+ assert.equal(api.metaDayStatus(date).kind,'pending');
+});
+
+test('an unsaved backup on another wave removes only the computed rest name, even with a stale off row',()=>{
  const date='2027-01-08',camp='테스트1',wave='WAVE1';
  const other={camp:'테스트2',wave:'WAVE2',schedule_date:date,route_label:'휴무자',driver_name:'Alice',memo:'AUTO_OFF'};
- const base=[other,{...other,schedule_date:'2027-01-07'}];
+ const base=[other,{...other,route_label:'201A',driver_name:'Bob',memo:null}];
  const drivers=[{person_name:'Alice',wave:'주/야',camp_code:'테스트2'}];
  const change={camp,wave,schedule_date:date,route_label:'101A',driver_name:'Alice'};
- const {automaticOffTargets,autoOffRows}=build(['attendanceRowKey','mergeAttendanceRows','automaticOffTargets','autoOffRows']);
- const targets=automaticOffTargets(base,[change],date);
- const rows=autoOffRows(base,[change],drivers,targets,[camp,other.camp],date);
- assert.equal(rows.length,1);
- assert.equal(rows[0].schedule_date,date);
- assert.equal(rows[0].camp,other.camp);
- assert.equal(rows[0].is_active,false);
+ const {autoOffRows}=build(['attendanceRowKey','mergeAttendanceRows','autoOffRows']);
+ const calc=changes=>autoOffRows(base,changes,drivers,[other],[camp,other.camp]);
+ assert.equal(calc([])[0].driver_display_name,'Alice');
+ assert.equal(calc([change]).length,0);
+ assert.equal(calc([])[0].driver_display_name,'Alice');
+});
+
+test('copy, legacy paste and week import only carry assignments, not displayed or cached rest rows',async()=>{
+ const [source,target]=dates,weekStart='2026-11-08',state={camp:'테스트1',weekStart,wave:'WAVE1',weekDates:dates,dirty:new Map()};
+ const legacy={route_label:'휴무자',driver_display_name:'Wrong',schedule_date:'2026-11-01'};
+ const globals={state,clean,normalizeRouteLabel,isOffRoute:v=>v==='휴무자',allRouteLabels:({includeOff})=>includeOff?['휴무자','101A']:['101A'],
+   isRouteLockedForDate:()=>false,valueForCell:()=> 'Alice',rowForCell:()=>({}),localStorage:{setItem(){}},
+   confirm:()=>true,render(){},dateLabel:clean,setStatus(){},setState(){},makeDirtyRecord:x=>x,scheduleKey:(d,l)=>d+'|'+l,
+   addDays:()=>legacy.schedule_date,fullWeekOptionLabel:clean,prompt:()=>legacy.schedule_date,normalizeDateInput:clean,
+   parseWeekLabelInput:()=>'',sundayOf:clean,daysBetween:()=>0,normalizeWave:clean,
+   apiFetch:async()=>({schedules:[legacy,{...legacy,route_label:'101A',driver_display_name:'Alice'}]})};
+ const api=build(['copyDay','pasteDay','importWeek'],globals);
+ api.copyDay(source);
+ assert.equal(state.dayClipboard.rows.length,1);
+ state.dayClipboard.rows.push({routeLabel:'휴무자',value:'Wrong'});
+ api.pasteDay(target);
+ assert.deepEqual([...state.dirty.keys()],[target+'|101A']);
+ state.dirty.clear();
+ await api.importWeek();
+ assert.deepEqual([...state.dirty.keys()],[source+'|101A']);
 });
