@@ -66,7 +66,8 @@ test('source parity: original schedule UI functions preserved after branding',()
  assert(parity.front_functions_same_after_branding>=180);
  // The extractor groups differently indented save helpers into the blank-row predicate hash. The changed save helper is verified independently below.
  // Child consolidation now has a per-date edit guard. Its behavior is exercised in schedule-multi-camp.
- const intentionallyAdapted=new Set(['copyDay','pasteDay','normalizeUniformChildrenBeforeSave','refreshAutoOff','closeExcelDatePicker','selectedExcelDates','updateExcelDateGenerateButton','weekDatesFromStart','closeMetaUploadDatePicker','updateMetaUploadRunButton','selectedMetaUploadDates','isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates','apiFetch','uploadMetaWorkbook','saveMultiCampSchedules','exportMultiCampMetaExcel','uploadMultiCampMeta']);
+ // TO:NEST labels and selectors now use the upload calendar tested below.
+ const intentionallyAdapted=new Set(['updateWeekState','fullWeekOptionLabel','renderWeekOptions','copyDay','pasteDay','normalizeUniformChildrenBeforeSave','refreshAutoOff','closeExcelDatePicker','selectedExcelDates','updateExcelDateGenerateButton','weekDatesFromStart','closeMetaUploadDatePicker','updateMetaUploadRunButton','selectedMetaUploadDates','isoWeekInfoFromMondayRef','weekStartFromIsoWeek','parseWeekLabelInput','normalizeDateInput','importWeek','applyInputVisual','copyImage','isBlankScheduleSaveRow','bindCellInputEvents','collectMetaSampleRows','campMatches','onCellInput','showSuggest','renderTable','applyWeekStart','appendInfoRowsToDrivers','loadAll','render','renderHeader','rowForCell','updatePills','saveAll','exportMetaExcel','exportMetaExcelForDates','countMetaRowsForScheduleDate','openExcelDatePicker','openMetaUploadDatePicker','resetFilters','applyAppMetaUploadPreset','bind','boot','syncWaveFromCamp','metaDisplayNamesOnBoard','forceMetaAdminCellTypes','collectMetaRows','openExcelDatePicker','countMetaRowsForScheduleDate','writeMetaExcelFileForDates','exportMetaExcelForDates','metaUploadDateForScheduleDate','buildMetaUploadWorkbook','uploadMetaScheduleForDate','uploadMetaSchedulesForDates','apiFetch','uploadMetaWorkbook','saveMultiCampSchedules','exportMultiCampMetaExcel','uploadMultiCampMeta']);
  for(const [name,hash] of Object.entries(parity.front_unchanged_functions))if(!intentionallyAdapted.has(name))assert.equal(sha(actual.get(name)),hash,name);
 });
 test('source parity: original save/export/two-phase META workflow retained',()=>{
@@ -250,7 +251,7 @@ test('META Sunday-based weeks roll over at the week containing January 1',()=>{
  assert.equal(fn.parseWeekLabelInput('2027 - 2W'),'2027-01-03');
  assert.equal(fn.normalizeDateInput('12/27'),'2026-12-27');
  assert.equal(fn.normalizeDateInput('1/2'),'2027-01-02');
- assert.match(f.get('importWeek'),/sourceDate\?sundayOf\(sourceDate\):""/);
+ assert.match(f.get('importWeek'),/scheduleWeekForDate\(sourceAnchor\)\.start/);
 });
 
 // The API reads state before and after schedule rows, and refuses stale confirmation.
@@ -286,16 +287,15 @@ test('night workflow tracking keeps original schedule date when META work date r
  assert(tracking.some(c=>c.method==='GET'&&c.url.searchParams.get('and').includes('2026-12-31')));
  assert(tracking.some(c=>c.method==='PATCH'&&c.url.searchParams.get('schedule_date')==='eq.2026-12-31'));
 },{metaScopes:[{schedule_date:'2026-12-31',revision:'11111111-1111-4111-8111-111111111111'}]}));
-test('native night preview shifts business date, not the schedule week or attendance source',async()=>scenario(async(calls)=>{
+test('native Saturday night uses the next META Sunday and the Saturday to Friday roster',async()=>scenario(async(calls)=>{
  const res=await scheduleWorker.fetch(request('/schedule/meta/native/preview?camp='+encodeURIComponent('대구3')+'&wave=WAVE1&date=2026-11-14'),env);
  assert.equal(res.status,200);const p=await res.json();assert.equal(p.schedule_date,'2026-11-14');assert.equal(p.meta_date,'2026-11-15');
  assert(p.actual_rows.every(r=>r.date==='2026-11-15'));assert.equal(p.actual_rows.length,1);
  const upstream=calls.find(c=>c.url.pathname==='/v2/schedules');assert.equal(upstream.url.searchParams.get('dateFrom'),'2026-11-15');
  const schedule=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule'&&c.url.searchParams.get('camp')==='eq.대구3');
- assert.deepEqual(schedule.url.searchParams.getAll('schedule_date'),['gte.2026-11-08','lte.2026-11-14']);
+ assert.deepEqual(schedule.url.searchParams.getAll('schedule_date'),['gte.2026-11-14','lte.2026-11-20']);
  const attendance=calls.find(c=>c.url.pathname==='/rest/v1/tonest_schedule'&&c.url.searchParams.has('and'));
- assert(attendance.url.searchParams.get('and').includes('2026-11-08'));
- assert(attendance.url.searchParams.get('and').includes('2026-11-14'));
+ assert.equal(attendance.url.searchParams.get('and'),'(schedule_date.gte.2026-11-14,schedule_date.lte.2026-11-20)');
 },{schedules:[{schedule_date:'2026-11-14',camp:'대구3',wave:'WAVE1',route_label:'213A',driver_display_name:'기사테스트',driver_coupang_id:'driver-test',is_active:true}]}));
 
 test('schedule/save ignores stale weekly off rows from old clients and persists only actual assignments',async()=>{
@@ -346,3 +346,87 @@ test('week and attendance ignore legacy automatic rest records while preserving 
  assert.deepEqual((await get('attendance')).rows.map(r=>r.route_label),['213A']);
 },{schedules:['213A','휴무자'].map(route_label=>({route_label,camp:'대구3',wave:'WAVE1',schedule_date:'2026-11-08',driver_display_name:'Alice'})),
  metaScopes:[{schedule_date:'2026-11-08',revision:'r1',removed_routes:['213B','휴무자']}]}));
+
+test('TO:NEST upload week uses actual entry dates and keeps the same META week when switching shifts',()=>{
+ const f=sourceFunctions(page,'      ');
+ const names=['toIso','parseIso','addDays','sundayOf','weekDatesFromStart','isoWeekInfoFromMondayRef',
+  'weekStartFromIsoWeek','parseWeekLabelInput','scheduleWeekForDate','mdLabel','weekRangeLabel','fullWeekOptionLabel',
+  'updateWeekState','applyWeekStart','normalizeDateInput','metaUploadDateForScheduleDate','autoOffSaveScope'];
+ const els={weekButtonText:{},weekPill:{}};
+ const state={baseDate:'2026-12-27',wave:'WAVE1',dirty:new Map(),camps:[],attendanceRows:[]};
+ const notExpected=()=>{throw Error('unexpected prompt or API call')},noop=()=>{};
+ const globals={state,els,clean:s=>String(s).trim(),normalizeWave:v=>v,closeWeekPicker:noop,hideSuggest:noop,renderHeader:noop,
+  renderWeekOptions:noop,updatePills:noop,confirm:notExpected,loadAll:notExpected};
+ const api=new Function(...Object.keys(globals),names.map(n=>f.get(n)).join('\n')+'\nreturn {'+names.join(',')+'};')(...Object.values(globals));
+ api.updateWeekState();
+ assert.equal(els.weekButtonText.textContent,'2027 - 1W (12/26 ~ 1/1)');
+ assert.equal(state.weekStart,'2026-12-26');assert.equal(state.weekEnd,'2027-01-01');
+ assert.equal(api.normalizeDateInput('12/26'),'2026-12-26');
+ api.applyWeekStart(api.parseWeekLabelInput('2027 - 2W'),false);
+ assert.equal(els.weekButtonText.textContent,'2027 - 2W (1/2 ~ 1/8)');
+ assert.equal(api.autoOffSaveScope().week_start,'2027-01-02');
+ const night=[...state.weekDates];
+ assert.deepEqual(night,['2027-01-02','2027-01-03','2027-01-04','2027-01-05','2027-01-06','2027-01-07','2027-01-08']);
+ const business=night.map(date=>api.metaUploadDateForScheduleDate(date));
+ for(const date of night)assert.equal(api.scheduleWeekForDate(date).start,night[0]);
+ assert.equal(api.scheduleWeekForDate('2027-01-09').weekLabel,'2027 - 3W');
+ state.wave='WAVE2';api.updateWeekState();
+ assert.deepEqual(state.weekDates,business);
+ assert.equal(els.weekButtonText.textContent,'2027 - 2W (1/3 ~ 1/9)');
+ assert.deepEqual(state.weekDates.map(date=>api.metaUploadDateForScheduleDate(date)),business);
+ state.wave='WAVE1';api.updateWeekState();assert.deepEqual(state.weekDates,night);
+ api.applyWeekStart(api.addDays(state.weekStart,7),false);
+ assert.equal(els.weekButtonText.textContent,'2027 - 3W (1/9 ~ 1/15)');
+ api.applyWeekStart(api.addDays(state.weekStart,-7),false);assert.deepEqual(state.weekDates,night);
+ for(const year of [2024,2025,2026,2027,2028,2029,2030,2031,2032]){
+  for(let i=-10;i<=10;i++){
+   const date=api.addDays(year+'-01-01',i),w=api.scheduleWeekForDate(date);
+   assert.equal(api.parseIso(w.start).getDay(),6);
+   assert.equal(api.parseIso(w.metaStart).getDay(),0);
+   assert.equal(api.addDays(w.start,1),w.metaStart);
+   assert.equal(api.parseWeekLabelInput(w.weekLabel),w.metaStart);
+   assert.equal(api.scheduleWeekForDate(w.metaStart,'WAVE2').weekLabel,w.weekLabel);
+  }
+ }
+});
+
+test('night Friday ends the upload week, day Saturday stays in the prior Sunday week, driver reads honor explicit Sunday',async()=>scenario(async calls=>{
+ for(const [wave,date,start,end,business] of [
+  ['WAVE1','2027-01-01','2026-12-26','2027-01-01','2027-01-02'],
+  ['WAVE1','2027-01-02','2027-01-02','2027-01-08','2027-01-03'],
+  ['WAVE1','2027-01-08','2027-01-02','2027-01-08','2027-01-09'],
+  ['WAVE2','2027-01-09','2027-01-03','2027-01-09','2027-01-09']
+ ]){
+  const offset=calls.length;
+  const r=await scheduleWorker.fetch(request('/schedule/meta/native/preview?camp=대구3&wave='+wave+'&date='+date),env);
+  assert.equal(r.status,200);
+  const body=await r.json();
+  assert.equal(body.schedule_date,date);assert.equal(body.meta_date,business);
+  const reads=calls.slice(offset).filter(c=>c.url.pathname==='/rest/v1/tonest_schedule');
+  assert.deepEqual(reads.find(c=>c.url.searchParams.has('camp')).url.searchParams.getAll('schedule_date'),['gte.'+start,'lte.'+end]);
+  assert.equal(reads.find(c=>c.url.searchParams.has('and')).url.searchParams.get('and'),'(schedule_date.gte.'+start+',schedule_date.lte.'+end+')');
+  const meta=calls.slice(offset).find(c=>c.url.pathname==='/v2/schedules').url.searchParams;
+  assert.equal(meta.get('dateFrom'),date==='2027-01-01'?'2026-12-27':'2027-01-03');
+  assert.equal(meta.get('dateTo'),date==='2027-01-01'?'2027-01-02':'2027-01-09');
+ }
+ for(const [start,end] of [['2027-01-02','2027-01-08'],['2027-01-03','2027-01-09']]){
+  const offset=calls.length;
+  const r=await scheduleWorker.fetch(request('/schedule/week?camp=대구3&wave=WAVE1&week_start='+start),env);
+  assert.equal(r.status,200);
+  const query=calls.slice(offset).find(c=>c.url.pathname==='/rest/v1/tonest_schedule').url.searchParams;
+  assert.deepEqual(query.getAll('schedule_date'),['gte.'+start,'lte.'+end]);
+ }
+ assert(!calls.some(c=>c.method!=='GET'));
+}));
+
+test('Saturday night save accepts entry dates through Friday and rejects the next Saturday',async()=>scenario(async calls=>{
+ const camp='대구3',wave='WAVE1',auto_off={camps:[camp],wave,week_start:'2027-01-02'};
+ const send=dates=>scheduleWorker.fetch(request('/schedule/save','POST',{auto_off,rows:dates.map(schedule_date=>({
+  camp,wave,schedule_date,route_label:'213A',driver_name:'Driver',is_active:true
+ }))}),env);
+ assert.equal((await send(['2027-01-02','2027-01-08'])).status,200);
+ for(const date of ['2027-01-01','2027-01-09'])assert.equal((await send([date])).status,400);
+ const writes=calls.filter(c=>c.method==='POST'&&c.url.pathname==='/rest/v1/tonest_schedule');
+ assert.equal(writes.length,1);
+ assert.deepEqual(JSON.parse(writes[0].body).map(r=>r.schedule_date),['2027-01-02','2027-01-08']);
+}));

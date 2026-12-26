@@ -1532,6 +1532,14 @@
       function addDays(iso,days){const d=parseIso(iso)||new Date();d.setDate(d.getDate()+days);return toIso(d)}
       function daysBetween(a,b){const da=parseIso(a),db=parseIso(b);if(!da||!db)return 0;return Math.round((da-db)/86400000)}
       function sundayOf(iso){const d=parseIso(iso)||new Date();d.setDate(d.getDate()-d.getDay());return toIso(d)}
+      function scheduleWeekForDate(date,wave=state.wave){
+        // The admin night board translates the Sunday-Saturday upload week
+        // back to the original Saturday-Friday entry dates.
+        const night=wave==="WAVE1";
+        const metaStart=sundayOf(night?addDays(date,1):date);
+        const start=night?addDays(metaStart,-1):metaStart;
+        return {start,metaStart,...isoWeekInfoFromMondayRef(metaStart)};
+      }
       function weekDatesFromStart(startIso){return Array.from({length:7},(_,i)=>addDays(startIso,i))}
       // META calendar: Sunday through Saturday, week 1 contains January 1.
       // Keep legacy function/property names for existing callers; these are
@@ -1619,7 +1627,7 @@
       function weekRangeLabel(){return state.weekDates.length?`${mdLabel(state.weekDates[0])} ~ ${mdLabel(state.weekDates[6])}`:"-"}
       function fullWeekOptionLabel(startIso){
         const dates=weekDatesFromStart(startIso);
-        const info=isoWeekInfoFromMondayRef(startIso);
+        const info=scheduleWeekForDate(startIso);
         return `${info.weekLabel} (${mdLabel(dates[0])} ~ ${mdLabel(dates[6])})`;
       }
 
@@ -1753,10 +1761,10 @@
       function setState(kind,text){els.statePill.className="pill "+(kind||"ok");els.statePill.textContent=text||"READY"}
       function setStatus(text){els.statusText.textContent=text||""}
       function updateWeekState(){
-        state.weekStart=sundayOf(state.baseDate);
-        state.weekDates=weekDatesFromStart(state.weekStart);
+        const w=scheduleWeekForDate(state.baseDate);
+        state.weekStart=w.start;
+        state.weekDates=weekDatesFromStart(w.start);
         state.weekEnd=state.weekDates[6];
-        const w=isoWeekInfoFromMondayRef(state.weekStart);
         state.isoYear=w.isoYear;state.isoWeek=w.isoWeek;state.weekLabel=w.weekLabel;
         els.weekButtonText.textContent=fullWeekOptionLabel(state.weekStart);
         els.weekPill.textContent=`${weekRangeLabel()} / ${state.weekLabel}`;
@@ -1764,23 +1772,16 @@
 
       function applyWeekStart(weekStart,shouldLoad){
         if(state.savingMulti||state.loading||state.metaUploadBusy)return;
-        const ws=sundayOf(weekStart);
+        const {start:ws,metaStart}=scheduleWeekForDate(weekStart);
         if(state.dirty.size&&ws!==state.weekStart&&!confirm("미저장 스케줄이 있습니다. 저장하지 않고 주차를 변경할까요?"))return;
         if(ws===state.weekStart&&state.dirty.size)return;
-        state.baseDate=ws;
-        state.weekStart=ws;
-        state.weekDates=weekDatesFromStart(ws);
-        state.weekEnd=state.weekDates[6];
-        const w=isoWeekInfoFromMondayRef(ws);
-        state.isoYear=w.isoYear;
-        state.isoWeek=w.isoWeek;
-        state.weekLabel=w.weekLabel;
+        // The Sunday anchor keeps a selected upload week stable across wave changes.
+        state.baseDate=metaStart;
+        updateWeekState();
         state.dirty.clear();
         for(const entry of state.multiCampData||[])entry.context?.dirty.clear();
         closeWeekPicker();
         hideSuggest();
-        els.weekButtonText.textContent=fullWeekOptionLabel(ws);
-        els.weekPill.textContent=`${weekRangeLabel()} / ${state.weekLabel}`;
         renderHeader();
         updatePills();
         renderWeekOptions();
@@ -1788,16 +1789,16 @@
       }
 
       function renderWeekOptions(){
-        const center=state.weekStart || sundayOf(todayIso());
+        const center=state.weekStart || scheduleWeekForDate(todayIso()).start;
         const options=[];
         for(let i=-5;i<=5;i++){
           const ws=addDays(center,i*7);
-          const info=isoWeekInfoFromMondayRef(ws);
+          const info=scheduleWeekForDate(ws);
           const dates=weekDatesFromStart(ws);
           options.push({start:ws,info,dates});
         }
 
-        els.weekMonthTitle.textContent="주차 선택";
+        els.weekMonthTitle.textContent=state.wave==="WAVE1"?"야간 주차 선택 (토~금)":"주간 주차 선택 (일~토)";
         els.weekManualInput.value="";
         els.weekOptionList.innerHTML=options.map(opt=>`
           <button type="button" class="weekOption ${opt.start===state.weekStart?"selected":""}" data-week-start="${esc(opt.start)}">
@@ -3266,7 +3267,11 @@
 
       function renderHeader(){
         els.boardTitle.textContent=(multipleCampMode()?state.camps.join(", "):state.camp||"-")+" / "+waveLabel(state.wave);
-        els.boardSubTitle.textContent=`${weekRangeLabel()} · ${state.weekLabel} · ${state.wave}`;
+        const metaRange=state.wave==="WAVE1"&&state.weekDates.length===7
+          ? ` · META ${mdLabel(addDays(state.weekStart,1))}(일) ~ ${mdLabel(addDays(state.weekEnd,1))}(토)`:"";
+        els.boardSubTitle.textContent=metaRange
+          ? `${state.weekLabel} · 입차 ${mdLabel(state.weekStart)}(토) ~ ${mdLabel(state.weekEnd)}(금)${metaRange}`
+          : `${weekRangeLabel()} · ${state.weekLabel} · ${state.wave}`;
       }
 
       function valueForCell(date,routeLabel){
@@ -4320,7 +4325,8 @@
 
         const weekLike=/^20\d{2}\s*[-./년\s]*\s*W?\s*\d{1,2}\s*W?$/i.test(clean(input));
         const sourceDate=weekLike?"":normalizeDateInput(input);
-        const sourceWeekStart=parseWeekLabelInput(input)||(sourceDate?sundayOf(sourceDate):"");
+        const sourceAnchor=parseWeekLabelInput(input)||sourceDate;
+        const sourceWeekStart=sourceAnchor?scheduleWeekForDate(sourceAnchor).start:"";
         if(!sourceWeekStart){alert("주차 또는 날짜 형식을 인식하지 못했습니다.");return}
 
         if(sourceWeekStart===state.weekStart){
@@ -5574,6 +5580,7 @@
         state.metaSync=[];state.metaSyncReady=false;
         state.attendanceRows=null;state.offByCell.clear();
         state.wave="WAVE2";
+        updateWeekState();
         state.routesRaw=[];
         state.routeParents=[];
         state.displayRows=[];
@@ -5682,14 +5689,14 @@
         els.weekButton?.addEventListener("click",e=>{e.stopPropagation();hideSuggest();els.weekPopup.classList.contains("open")?closeWeekPicker():openWeekPicker()});
         els.btnWeekManualApply?.addEventListener("click",()=>{const ws=parseWeekLabelInput(els.weekManualInput.value);if(!ws){alert("주차 형식을 확인해주세요. 예: 2026 - 01W");return;}applyWeekStart(ws,state.camps.length>0)});
         els.weekManualInput?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();els.btnWeekManualApply?.click()}});
-        document.addEventListener("click",e=>{if(!e.target.closest(".weekPickerWrap"))closeWeekPicker();if(!e.target.closest(".suggestBox")&&!e.target.closest(".cellEdit"))hideSuggest()});
+        document.addEventListener("click",e=>{if(!e.target.closest(".weekPickerWrap,.weekPopup"))closeWeekPicker();if(!e.target.closest(".suggestBox")&&!e.target.closest(".cellEdit"))hideSuggest()});
         document.addEventListener("keydown",e=>{if(e.key==="Escape"){closeWeekPicker();hideSuggest();closeExcelDatePicker();closeMetaUploadDatePicker()}});
         els.boardWrap?.addEventListener("scroll",hideSuggest,{passive:true});
         window.addEventListener("resize",()=>{hideSuggest();updateDateMiniLabels()});
         els.waveSelect?.addEventListener("change",async()=>{
           if(state.loading||state.savingMulti||state.metaUploadBusy){els.waveSelect.value=state.wave;return}
           if(state.camps.length){const loaded=await loadAll();if(!loaded)els.waveSelect.value=state.wave;}
-          else state.wave=normalizeWave(els.waveSelect.value);
+          else{state.wave=normalizeWave(els.waveSelect.value);updateWeekState();renderHeader()}
         });
         els.campInput?.addEventListener("input",hideSuggest);
         els.campInput?.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();loadAll()}});
@@ -5715,7 +5722,7 @@
         state.wave=waveForCamp(camp)||requestedWave;
         els.waveSelect.value=state.wave;
 
-        if(date)applyWeekStart(sundayOf(date),false);
+        if(date)applyWeekStart(date,false);
 
         // Never reset MetaAdmin registrations if the shared schedule could not be loaded.
         const loaded=await loadAll();

@@ -34,7 +34,7 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-27-off-display-only-v1",
+          build: "2026-12-27-night-upload-week-v1",
           capabilities: { attendance: true, auto_off: true, off_display_only: true, meta_sync: true, night_meta_plus_one: true },
           time: new Date().toISOString()
         }, 200, cors);
@@ -1900,7 +1900,12 @@ function metaBusinessDate(date,wave){
 }
 async function prepareNativeMetaTransfer(env,{camp,wave,date}){
   const metaDate=metaBusinessDate(date,wave);
-  const week=metaWeekRange(date);
+  // The META week belongs to the work date. Read both roster and attendance
+  // for the corresponding entry dates; driver-facing reads keep their own week_start.
+  const uploadWeek=metaWeekRange(metaDate);
+  const week=wave==="WAVE1"
+    ? {dateFrom:addDays(uploadWeek.dateFrom,-1),dateTo:addDays(uploadWeek.dateTo,-1)}
+    : uploadWeek;
   const [schedules,routes,accounts,current]=await Promise.all([
     selectSchedules(env,{camp,wave,weekStart:week.dateFrom,weekEnd:week.dateTo}),
     selectRoutes(env,camp,wave),

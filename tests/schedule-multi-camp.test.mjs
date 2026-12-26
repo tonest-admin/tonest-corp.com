@@ -447,7 +447,7 @@ test('copy, legacy paste and week import only carry assignments, not displayed o
    isRouteLockedForDate:()=>false,valueForCell:()=> 'Alice',rowForCell:()=>({}),localStorage:{setItem(){}},
    confirm:()=>true,render(){},dateLabel:clean,setStatus(){},setState(){},makeDirtyRecord:x=>x,scheduleKey:(d,l)=>d+'|'+l,
    addDays:()=>legacy.schedule_date,fullWeekOptionLabel:clean,prompt:()=>legacy.schedule_date,normalizeDateInput:clean,
-   parseWeekLabelInput:()=>'',sundayOf:clean,daysBetween:()=>0,normalizeWave:clean,
+   parseWeekLabelInput:()=>'',scheduleWeekForDate:start=>({start}),daysBetween:()=>0,normalizeWave:clean,
    apiFetch:async()=>({schedules:[legacy,{...legacy,route_label:'101A',driver_display_name:'Alice'}]})};
  const api=build(['copyDay','pasteDay','importWeek'],globals);
  api.copyDay(source);
