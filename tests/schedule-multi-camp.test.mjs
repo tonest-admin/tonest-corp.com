@@ -501,7 +501,7 @@ function uploadFixture(){
   accountById:new Map([['A',{displayName:'Alice',exportId:'a',exportName:'Alice'}],['B',{displayName:'Bob',exportId:'b',exportName:'Bob'}]])};
  const f=build(['readMetaGrid','metaGridDate','planCampImport','parseIso','toIso','addDays','sundayOf','isoWeekInfoFromMondayRef','scheduleWeekForDate',
    'compact','keyOf','campKey','metaRotationByWave','normalizeWave','scheduleKey','scheduleLookupKey','metaUploadDateForScheduleDate'],
-   {CONFIG,state,clean,normalizeRouteLabel,META_BUSINESS_NO:'1234567890',META_VENDOR_NAME:'테스트',isOffRoute:v=>v==='휴무자',
+   {CONFIG,state,clean,normalizeDateInput:clean,normalizeRouteLabel,META_BUSINESS_NO:'1234567890',META_VENDOR_NAME:'테스트',isOffRoute:v=>v==='휴무자',
     isRouteLockedForDate:()=>false,makeDirtyRecord:({date,routeLabel,value})=>({schedule_date:date,route_label:routeLabel,driver_display_name:value,is_active:!!value}),
     resolveMetaAdminExportIdentity:(v,r)=>({id:r.driver_coupang_id}),rowForCell:(d,r)=>state.schedules.find(s=>s.schedule_date===d&&s.route_label===r)});
  return {state,parse:(...lines)=>f.readMetaGrid([uploadHeader,...lines]),...f};
@@ -512,8 +512,8 @@ test('Excel import reverses META calendar and keeps identifiers, camp and route 
  const serial=Date.UTC(2027,0,3)/86400000+25569;
  assert.equal(metaGridDate(serial-1462,true),'2027-01-03');
  const batch=parse(uploadLine(serial),uploadLine('2027-01-09','Bob','b',''),uploadLine('2027-01-03','Bob','b','101A','테스트2'));
- assert.equal(batch.start,'2027-01-02');
- assert.deepEqual(Array.from(batch.camps),['M테스트1','테스트2']);
+ assert.equal(batch.groups[0].start,'2027-01-02');
+ assert.deepEqual(Array.from(batch.groups[0].camps),['M테스트1','테스트2']);
  assert.equal(batch.rows[1].date,'2027-01-08');
  const {changes}=planCampImport(batch.rows);
  assert.deepEqual(Array.from(changes,c=>[c.record.schedule_date,c.record.route_label,c.record.driver_coupang_id]),[['2027-01-02','101A','a'],['2027-01-02','101B','a']]);
@@ -537,12 +537,12 @@ test('invalid workbooks and ambiguous assignments never partly apply',()=>{
  const {parse,state,planCampImport,readMetaGrid}=uploadFixture();
  const line=uploadLine('2027-01-03');
  assert.throws(()=>readMetaGrid([['이름'],['Alice']]),/양식/);
- for(const [index,v] of [[0,'2027-02-30'],[3,'없는캠프'],[4,'bad'],[6,''],[7,'unknown'],[9,'']]){
+ for(const [index,v] of [[0,'2027-02-30'],[3,'없는캠프'],[4,'bad'],[7,'unknown'],[9,'']]){
   const bad=line.slice();bad[index]=v;assert.throws(()=>parse(bad),/2행/);
  }
  assert.throws(()=>parse(line,uploadLine('2027-01-10')),/주차/);
- assert.throws(()=>parse(line,uploadLine('2027-01-03','Alice','a','101B','M_테스트1','WAVE2')),/웨이브/);
- for(const r of [uploadLine(line[0],'Alice','missing'),uploadLine(line[0],'Bob','a'),uploadLine(line[0],'Alice','a','799X')]){
+ assert.throws(()=>parse(uploadLine('2027-01-03','Alice','a','101B','테스트2','WAVE2')),/웨이브/);
+ for(const r of [uploadLine(line[0],'Bob','a'),uploadLine(line[0],'Alice','a','799X')]){
   assert.throws(()=>planCampImport(parse(r).rows),/2행/);
  }
  for(const r of [uploadLine(line[0],'Bob','b','101A'),uploadLine(line[0],'Alice','a','')]){
@@ -622,7 +622,67 @@ test('import matches assignment columns by header and handles notes, blank rows 
  assert.equal(planCampImport(rows).changes[0].record.route_label,'101B');
  const small=readMetaGrid([['아이디','캠프명','업무일','웨이브','업무라우트'],['a','M_테스트1','2027-01-03','WAVE1','101A']]);
  assert.equal(planCampImport(small.rows).changes[0].record.driver_display_name,'Alice');
- assert.throws(()=>readMetaGrid([header,[...row.slice(0,5),'',...row.slice(6)]]),/2행/);
+ assert.equal(readMetaGrid([header,[...row.slice(0,5),'',...row.slice(6)]]).skipped[0].line,2);
  assert.throws(()=>readMetaGrid([header,[...row.slice(0,8),'']]),/2행/);
  assert.throws(()=>readMetaGrid([header,[...row.slice(0,6),'휴무',...row.slice(7)]]),/2행/);
+});
+
+test('a single upload week accepts both waves, reversing only the META night offset even across New Year',()=>{
+ const {parse,metaUploadDateForScheduleDate}=uploadFixture();
+ const night=uploadLine('2026-12-27'),day=uploadLine('2026-12-27','Bob','b','101A','M_테스트1','WAVE2');
+ const nightEnd=uploadLine('2027-01-02'),dayEnd=uploadLine('2027-01-02','Alice','a','101A','M_테스트1','WAVE2');
+ for(const lines of [[night,day,nightEnd,dayEnd],[day,night,dayEnd,nightEnd]]){
+  const result=parse(...lines);
+  assert.equal(result.groups.length,2);
+  for(const group of result.groups){
+    const isNight=group.wave==='WAVE1';
+    assert.equal(group.start,isNight?'2026-12-26':'2026-12-27');
+    assert.deepEqual(Array.from(group.rows,r=>r.date),isNight?['2026-12-26','2027-01-01']:['2026-12-27','2027-01-02']);
+    for(const r of group.rows){
+      assert.equal(r.wave,group.wave);
+      assert.equal(metaUploadDateForScheduleDate(r.date,r.wave),r.metaDate);
+    }
+  }
+ }
+});
+
+test('missing info IDs, optionally unnamed, and blank IDs are reported without suppressing registered assignments',()=>{
+ const {readMetaGrid,state,planCampImport}=uploadFixture();
+ const night=uploadLine('2027-01-03','Alice','a','101B');
+ const unknown=uploadLine('2027-01-03','New','missing','101A');
+ const unnamed=uploadLine('2027-01-03','','missing2','','테스트2','WAVE2');
+ const blank=uploadLine('2027-01-03','Blank','','102C');
+ const day=uploadLine('2027-01-03','Bob','b','101A','M_테스트1','WAVE2');
+ const result=readMetaGrid([uploadHeader,unknown,night,unnamed,day,blank],false,state.accountById);
+ assert.deepEqual(Array.from(result.skipped,r=>[r.line,r.id,r.name]),[[2,'missing','New'],[4,'missing2',''],[6,'','Blank']]);
+ assert.deepEqual(Array.from(result.groups,g=>g.rows.length),[1,1]);
+ assert.equal(result.rows.length,2);
+ state.schedules=[{schedule_date:'2027-01-02',route_label:'101A',driver_coupang_id:'a',driver_display_name:'Alice'}];
+ const plan=planCampImport(result.rows,result.skipped);
+ assert.deepEqual(Array.from(plan.changes,c=>c.record.route_label),['101B']);
+ assert.equal(plan.changes[0].record.driver_coupang_id,'a');
+ assert.equal(state.dirty.size,0);
+ const empty=readMetaGrid([uploadHeader,unknown,unnamed,blank],false,state.accountById);
+ assert.equal(empty.groups.length,0);
+ assert.equal(empty.skipped.length,3);
+});
+
+test('omission preview combines repeated IDs by name, keeps row numbers and shows missing names safely',()=>{
+ const {importOmissionList}=build(['importOmissionList','keyOf','compact'],{clean});
+ const list=importOmissionList([
+   {line:190,id:'ABC',name:'Alice'},{line:4,id:'xyz',name:''},{line:3,id:'abc',name:'Alice'},
+   {line:191,id:'abc',name:'Bob'},{line:5,id:'',name:'Eve'}
+ ]);
+ assert.deepEqual(Array.from(list,p=>[p.id,p.name,...p.lines]),[
+   ['abc','Alice',3,190],['xyz','',4],['','Eve',5],['abc','Bob',191]
+ ]);
+});
+
+test('a driver missing from the refreshed roster cannot trigger an assignment or a release',()=>{
+ const {state,parse,planCampImport}=uploadFixture();
+ const {rows}=parse(uploadLine('2027-01-03','Ghost','gone',''),uploadLine('2027-01-03','Alice','a','101A'));
+ state.schedules=[{schedule_date:'2027-01-02',route_label:'101B',driver_coupang_id:'gone',driver_display_name:'Ghost'}];
+ const plan=planCampImport(rows);
+ assert.deepEqual(Array.from(plan.skipped,r=>r.id),['gone']);
+ assert.deepEqual(Array.from(plan.changes,c=>c.record.route_label),['101A']);
 });

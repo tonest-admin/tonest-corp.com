@@ -34,7 +34,7 @@ export default {
         return json({
           ok: true,
           service: "tonest-schedule-api",
-          build: "2026-12-27-night-upload-week-v1",
+          build: "2026-12-27-mixed-wave-import-v1",
           capabilities: { attendance: true, auto_off: true, off_display_only: true, meta_sync: true, night_meta_plus_one: true },
           time: new Date().toISOString()
         }, 200, cors);
@@ -1576,16 +1576,35 @@ async function selectAttendanceWeek(env,weekStart){
   throw httpError(422,"attendance_week_too_large");
 }
 async function prepareAssignmentSave(env,requested,scope){
-  const weekStart=normalizeDate(scope?.week_start),wave=clean(scope?.wave);
-  const camps=[...new Set((Array.isArray(scope?.camps)?scope.camps:[]).map(clean).filter(Boolean))];
-  if(!weekStart||!["WAVE1","WAVE2"].includes(wave)||!camps.length||camps.length>15)throw httpError(400,"invalid_auto_off_scope");
-  const weekEnd=addDays(weekStart,6);
+  // Mixed uploads use the same META Sunday. Both ranges must pass before
+  // saveScheduleRows receives any assignments, including removals.
+  const mixed=Array.isArray(scope);
+  const scopes=mixed?scope:[scope],windows=new Map();
+  if(mixed&&scopes.length!==2)throw httpError(400,"invalid_auto_off_scope");
+  for(const part of scopes){
+    const start=normalizeDate(part?.week_start),wave=clean(part?.wave);
+    const camps=new Set((Array.isArray(part?.camps)?part.camps:[]).map(clean).filter(Boolean));
+    if(!start||!["WAVE1","WAVE2"].includes(wave)||windows.has(wave)||!camps.size||camps.size>15)
+      throw httpError(400,"invalid_auto_off_scope");
+    windows.set(wave,{start,end:addDays(start,6),camps});
+  }
+  if(mixed){
+    const sunday=windows.get("WAVE2").start;
+    if(new Date(sunday+"T00:00:00Z").getUTCDay()!==0||addDays(windows.get("WAVE1").start,1)!==sunday)
+      throw httpError(400,"invalid_auto_off_scope");
+    if(requested.some(r=>!windows.has(r.wave)))throw httpError(400,"auto_off_scope_mismatch");
+  }
   const config=await tenantScheduleConfig(env);
-  const registered=config.camps.map(c=>c.camp);
-  if(camps.some(c=>!registered.includes(c)))throw httpError(400,"unknown_schedule_camp");
+  const registered=new Map(config.camps.map(c=>[c.camp,c.waves]));
+  for(const [wave,range] of windows)for(const camp of range.camps){
+    if(!registered.has(camp)||mixed&&!registered.get(camp).includes(wave))throw httpError(400,"unknown_schedule_camp");
+  }
   const cleanRows=requested.map(sanitizeScheduleRow);
-  if(cleanRows.some(r=>!camps.includes(r.camp)||r.wave!==wave||!r.schedule_date||r.schedule_date<weekStart||r.schedule_date>weekEnd))
-    throw httpError(400,"auto_off_scope_mismatch");
+  for(const r of cleanRows){
+    const range=windows.get(r.wave);
+    if(!range?.camps.has(r.camp)||!r.schedule_date||r.schedule_date<range.start||r.schedule_date>range.end)
+      throw httpError(400,"auto_off_scope_mismatch");
+  }
   const map=new Map(cleanRows.map(r=>[attendanceRowKey(r),r]));
   return [...map.values()];
 }

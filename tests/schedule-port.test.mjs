@@ -430,3 +430,26 @@ test('Saturday night save accepts entry dates through Friday and rejects the nex
  assert.equal(writes.length,1);
  assert.deepEqual(JSON.parse(writes[0].body).map(r=>r.schedule_date),['2027-01-02','2027-01-08']);
 }));
+
+test('mixed upload validates both calendar windows before writing day and night together',async()=>scenario(async calls=>{
+ const camp='대구3',night={camps:[camp],wave:'WAVE1',week_start:'2026-12-26'},day={camps:[camp],wave:'WAVE2',week_start:'2026-12-27'};
+ const item=(wave,schedule_date)=>({camp,wave,schedule_date,route_label:'213A',driver_name:'Driver',driver_coupang_id:'test-id',is_active:true});
+ const both=[item('WAVE2','2026-12-27'),item('WAVE1','2026-12-26'),item('WAVE1','2026-12-27'),item('WAVE2','2027-01-02')];
+ const writeCalls=()=>calls.filter(c=>c.method!=='GET'&&c.url.pathname==='/rest/v1/tonest_schedule');
+ const send=(rows,auto_off=[day,night])=>scheduleWorker.fetch(request('/schedule/save','POST',{auto_off,rows}),env);
+ for(const [rows,scope] of [
+  [[...both,item('WAVE2','2026-12-26')]],[[...both,item('WAVE1','2027-01-02')]],
+  [[...both,{...both[0],camp:'Other'}]],[[...both,{...both[1],wave:'BAD'}]],
+  [both,[day,day]],[both,[day,{...night,week_start:'2026-12-27'}]],
+  [both,[{...day,week_start:'2027-01-03'},night]]
+ ])assert.equal((await send(rows,scope)).status,400);
+ assert.equal(writeCalls().length,0);
+ const res=await send([...both,{...both[0],route_label:'휴무자'}]);
+ const data=await res.json();
+ assert.equal(res.status,200,JSON.stringify(data));
+ assert.equal(data.saved,4);
+ assert.equal(writeCalls().length,1);
+ const keys=rows=>rows.map(r=>[r.wave,r.schedule_date,r.route_label].join('/')).sort();
+ assert.deepEqual(keys(JSON.parse(writeCalls()[0].body)),keys(both));
+ assert.deepEqual(keys(data.committed_rows),keys(both));
+}));
