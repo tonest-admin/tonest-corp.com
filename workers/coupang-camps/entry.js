@@ -634,9 +634,13 @@ async function nativeRouteBuildings(request,env,url){
 }
 
 async function localCamps(request,env,url){
-  const records=await mirrorFetch(env,"camps_mirror",{
-    query:"?select=source_payload&order=source_updated_at.desc.nullslast,source_id.desc&limit=1000"
-  });
+  // Both app clients use a native HTTP GET with no Origin. This only selects
+  // the read projection. Authorization remains requireAccess for both paths.
+  const records=request.headers.has("Origin")
+    ? await mirrorFetch(env,"camps_mirror",{
+        query:"?select=source_payload&order=source_updated_at.desc.nullslast,source_id.desc&limit=1000"
+      })
+    : await mirrorFetch(env,"rpc/tn_numbering_camp_payloads",{query:"?limit=1000"});
   const q=text(url.searchParams.get("q")).toLowerCase();
   const camp=text(url.searchParams.get("camp")).toLowerCase();
   const mb=text(url.searchParams.get("mb_camp")||url.searchParams.get("ormb_camp")||url.searchParams.get("orbm_camp")).toLowerCase();
@@ -748,7 +752,7 @@ export default {
       if (path === "/native/route-buildings" && request.method === "GET") return await nativeRouteBuildings(request,env,url);
       if (path === "/camps" && request.method === "GET") {
         await requireAccess(request,env,false);
-        return localCamps(request,env,url);
+        return await localCamps(request,env,url);
       }
 
       if (path === "/camps" && request.method === "POST") {
