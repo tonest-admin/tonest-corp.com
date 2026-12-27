@@ -72,7 +72,7 @@ async function fakeFetch(input,opt={}){
 const sandbox={WorkerEntrypoint:class{},Request,Response,Headers,URL,URLSearchParams,
  TextEncoder,Uint8Array,crypto:webcrypto,console,fetch:fakeFetch};
 sandbox.globalThis=sandbox;
-const code=src.replace(/^import .+;\s*$/m,'').replace('export default {','globalThis.campsWorker = {').replace('export class RealtimeCampDirectory','class RealtimeCampDirectory');
+const code=src.replace(/^import .+;\s*$/m,'').replace('export default {','globalThis.campsWorker = {').replaceAll('export class ','class ');
 vm.runInNewContext(code,sandbox);
 const worker=sandbox.campsWorker;
 const req=(path,method='GET',body)=>new Request('https://coupang-camps.tonest-admin.workers.dev'+path,{

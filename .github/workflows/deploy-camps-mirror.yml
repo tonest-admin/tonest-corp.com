@@ -5,6 +5,7 @@ on:
     paths:
       - 'workers/coupang-camps/**'
       - 'tests/camps-mirror-write.test.mjs'
+      - 'tests/route-partner.test.mjs'
       - 'tests/zipcode-search.test.mjs'
       - 'tests/cleansing-history.test.mjs'
       - '.github/workflows/deploy-camps-mirror.yml'
@@ -24,7 +25,7 @@ jobs:
         with:
           node-version: '22'
       - name: Verify camp mirror changes and failure handling
-        run: node --test tests/camps-mirror-write.test.mjs tests/zipcode-search.test.mjs tests/cleansing-history.test.mjs
+        run: node --test tests/camps-mirror-write.test.mjs tests/zipcode-search.test.mjs tests/cleansing-history.test.mjs tests/route-partner.test.mjs
       - name: Deploy camps worker with hourly mirror cron
         uses: cloudflare/wrangler-action@v3
         with:

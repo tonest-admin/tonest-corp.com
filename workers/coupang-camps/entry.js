@@ -696,6 +696,7 @@ export default {
           ok:true,
           service:"tonest-coupang-camps",
           maroApiConfigured:!!maroApiKey(env),
+          routeVendorApi:"uuid-v1",
           kakaoDirectionsConfigured:!!kakaoRestKey(env),
           time:new Date().toISOString()
         });
@@ -831,6 +832,24 @@ export default {
     }
   }
 };
+
+// A separate named binding for route-info. The default HTTP handler and the
+// collector's camp directory cannot use the partner route write permission.
+export class RoutePartnerApi extends WorkerEntrypoint {
+  async fetch(request) {
+    const {pathname,search}=new URL(request.url);
+    const method=request.method;
+    const allowed=(method==="GET" && ["/api/v1/subsubroutes","/api/v1/vendors/quick-search"].includes(pathname))
+      || (method==="POST" && ["/api/v1/subsubroutes","/api/v1/route-master"].includes(pathname))
+      || (method==="PATCH" && /^\/api\/v1\/subsubroutes\/[1-9]\d*$/.test(pathname));
+    if(!allowed)return new Response(null,{status:404});
+    // Do not forward any caller headers, origins, cookies or redirects.
+    return maroFetch(this.env,pathname+search,{
+      method,redirect:"error",signal:AbortSignal.timeout(30000),
+      body:method==="GET"?undefined:await request.text()
+    });
+  }
+}
 
 // Accessible only by an explicit Cloudflare service binding, not an HTTP route.
 export class RealtimeCampDirectory extends WorkerEntrypoint {
