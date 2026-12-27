@@ -230,7 +230,7 @@ function render(){dom.body.innerHTML="";if(!state.filtered.length){dom.body.inne
 <td><div class="actionBox"><button class="smallBtn details" data-details="${esc(row._key)}">${details.length?`${esc(row.subsub_display||"")}${row.subsub_display?" · ":""}${details.length.toLocaleString()}개`:"미관측"}</button></div></td>
 <td><div class="actionBox"><button class="smallBtn map" type="button" data-map="${esc(row._key)}">${hasPoly?"지도 확인":"폴리곤 등록"}</button></div></td>
 <td>${editable(row,"tonest_memo","textarea")}</td>
-<td><div class="statusStack"><span class="statusBadge ${row.is_active!==false?"ok":"warn"}">${row.is_active!==false?"활성":"비활성"}</span><span class="statusBadge ${row.maroowell_sync_status==="synced"?"ok":"warn"}" title="${esc(row.maroowell_sync_error||"")}">${row._new?"미저장":row.maroowell_sync_status==="synced"?"마닷 연결":row.maroowell_sync_status==="error"?"연동 오류":"연동 대기"}</span></div></td>
+<td><div class="statusStack"><span class="statusBadge ${row.is_active!==false?"ok":"warn"}">${row.is_active!==false?"활성":"비활성"}</span><span class="statusBadge ${row.maroowell_sync_status==="synced"?"ok":"warn"}" title="${esc(row.maroowell_sync_error||"")}">${row._new?"미저장":row.maroowell_sync_status==="synced"?"마닷 연결":row.maroowell_sync_status==="error"?"연동 오류":row.maroowell_subsubroute_id?"마닷 연결 · 상세 대기":"연동 대기"}</span></div></td>
 <td><div class="workStack">${state.canEdit?`<button class="smallBtn" data-sync="${esc(row._key)}" ${row._new||row._dirty?"disabled":""}>마닷 동기화</button><button class="smallBtn danger" data-delete="${esc(row._key)}">비활성</button>`:""}</div></td>`;dom.body.appendChild(tr)}renderPills()}
 function renderPills(){dom.rowPill.textContent=state.filtered.length.toLocaleString()+"행";dom.dirtyPill.textContent="변경 "+dirtyCount().toLocaleString()}
 function applyFilters(){const q=text(dom.search.value).toLowerCase(),poly=text(dom.poly.value),active=text(dom.active.value);state.filtered=state.rows.filter(row=>{if(row._new)return true;if(active==="active"&&row.is_active===false)return false;if(active==="inactive"&&row.is_active!==false)return false;if(poly==="yes"&&!row.has_polygon)return false;if(poly==="no"&&row.has_polygon)return false;if(q){const hay=[row.id,row.camp,row.route_code,row.address,row.delivery_location_name,row.delivery_location_address,row.route_tip,row.tonest_memo].map(x=>text(x).toLowerCase()).join(" ");if(!hay.includes(q))return false}return true}).sort(routeSort);render()}
@@ -321,13 +321,15 @@ async function saveAll(){
 }
 async function syncOne(row){
   if(row._new||row._dirty){setStatus("먼저 TO:NEST DB에 저장하세요.","warn");return}
-  if(!confirm(`${row.camp} / ${row.route_code} 라우트를 MAROOWELL DB에 별도로 동기화할까요?`))return;
+  if(!["WAVE1","WAVE2"].includes(row.wave)){setStatus("주간 또는 야간을 먼저 지정하세요.","warn");return}
+  if(!confirm(`${row.camp} / ${row.route_code}의 ${row.wave==="WAVE1"?"야간":"주간"} 벤더를 투네스트로 지정하고 라우트와 입차지를 마닷에 동기화할까요?`))return;
   try{
     setBusy(true,"MAROOWELL 동기화 중...");
     const reply=await api("/routes/"+row.id+"/sync",{method:"POST"});
-    if(!reply?.maroowell_synced)throw Error("MAROOWELL 연동 확인 실패");
+    if(!reply?.maroowell_synced&&!reply?.route_vendor_synced)throw Error("MAROOWELL 연동 확인 실패");
     Object.assign(row,reply.row||{});row._original=JSON.parse(JSON.stringify(row));
-    applyFilters();setStatus(`${row.camp} / ${row.route_code}: 마닷 동기화 완료`,"ok");
+    applyFilters();
+    setStatus(reply.maroowell_synced?"마닷 동기화 완료":"마닷 라우트·벤더 연결 완료 · 단가와 서서브 정보는 투네스트에 유지됩니다.","ok");
   }catch(e){console.error(e);setStatus(`투네스트 저장은 유지됩니다 · 마닷 동기화 실패: ${e.message||String(e)}`,"err")}
   finally{setBusy(false)}
 }

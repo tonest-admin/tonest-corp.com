@@ -357,3 +357,21 @@ test('successful re-login replaces the old cookie and invalidates its CSRF token
   assert.equal((await request('/api/session/me',{cookie})).status,200);
   assert.equal((await request('/api/web/routes/me',{cookie,csrf:first.csrf})).status,403);
 });
+
+test('route maps require a session and CSRF and permit only the scoped vendor API',async t=>{
+  const {request,calls,login,profile}=fixture(t);
+  profile.role='team_leader';
+  const session=await login();
+  const root='/api/web/routes/map';
+  assert.equal((await request(root+'/vendors?q=example')).status,401);
+  for(const [path,method] of [['/vendors?q=example','GET'],['/routes?camp=test','GET'],['/routes','POST'],['/routes/42','PATCH']]){
+    const options={...session,method,body:method==='GET'?undefined:{vendor_2w_id:null}};
+    assert.equal((await request(root+path,{...options,csrf:''})).status,403);
+    assert.equal((await request(root+path,options)).status,200);
+    assert.equal(calls.at(-1).url,'https://route-info.tonest-admin.workers.dev/map'+path);
+  }
+  for(const [path,method] of [[root+'/vendors','POST'],[root+'/routes/42','DELETE'],
+     [root+'/routes/0','PATCH'],['/api/web/map/routes/42','PATCH'],['/api/web/map/routes','POST']]){
+    assert.equal((await request(path,{...session,method,body:{}})).status,404);
+  }
+});
