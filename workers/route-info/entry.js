@@ -1,3 +1,4 @@
+import { linkTenantRoute, routeRows, saveMapRoute, searchVendors, tenantVendorId } from "./map-api.js";
 import scheduleWorker from "../schedule-api/worker.js";
 import { loadNativeRealtime } from "./native-realtime.js";
 
@@ -18,7 +19,7 @@ import { loadNativeRealtime } from "./native-realtime.js";
  * - MAROOWELL_SUPABASE_URL
  * - MAROOWELL_SUPABASE_SERVICE_ROLE_KEY
  *   (or MAROOWELL_SUPABASE_SERVICE_ROLE / MAROOWELL_SUPABASE_SECRET_KEY)
- * - TONEST_VENDOR_NAME (optional, default: 주식회사 투네스트)
+ * - MAP_API (private service binding), TONEST_VENDOR_ID (Maroowell vendors.id)
  */
 
 const ALLOWED_ORIGINS = new Set([
@@ -32,8 +33,6 @@ const MW_BASE_TABLE = "maroowell_route";
 const MW_RATE_TABLE = "maroowell_route_rates";
 const MW_DETAIL_TABLE = "maroowell_route_info";
 const MW_LEGACY_TABLE = "maroowell_sub_sub_route";
-const MW_VENDOR_TABLE = "vendors";
-const TONEST_VENDOR_DEFAULT = "주식회사 투네스트";
 const WRITE_ROLES = new Set(["super_admin", "admin", "team_leader"]);
 const RATE_PERIODS = {
   "2026": { start_date: "2026-06-01", end_date: "2027-05-31" },
@@ -48,8 +47,6 @@ function num(v) {
   const n = Number(String(v).replace(/,/g, ""));
   return Number.isFinite(n) ? n : null;
 }
-function digits(v) { return clean(v).replace(/\D/g, ""); }
-
 function corsHeaders(request) {
   const origin = request.headers.get("Origin") || "";
   return {
@@ -133,7 +130,7 @@ async function dbFetch(base, key, path, init = {}) {
 async function tnFetch(env, path, init = {}) { return dbFetch(supabaseBase(env), serviceKey(env), path, init); }
 async function mwFetch(env, path, init = {}) {
   if (!mwBase(env) || !mwKey(env)) {
-    throw httpError(503, "MAROOWELL DB 연동 설정이 없습니다. route-info Worker의 MAROOWELL_SUPABASE_URL과 MAROOWELL_SUPABASE_SERVICE_ROLE_KEY를 확인하세요.");
+    throw httpError(503, "MAROOWELL DB 연동 설정이 없습니다.");
   }
   return dbFetch(mwBase(env), mwKey(env), path, init);
 }
@@ -275,104 +272,6 @@ async function patchLocal(env, id, patch) {
   return Array.isArray(rows) ? rows[0] || null : rows;
 }
 
-async function mwRouteById(env, id) {
-  const p = new URLSearchParams();
-  p.set("select", "*");
-  p.set("id", "eq." + id);
-  p.set("limit", "1");
-  const rows = await mwFetch(env, "/rest/v1/" + MW_ROUTE_TABLE + "?" + p.toString(), { method: "GET" });
-  return Array.isArray(rows) ? rows[0] || null : null;
-}
-async function mwRouteByCode(env, camp, routeCode) {
-  const p = new URLSearchParams();
-  p.set("select", "*");
-  p.set("camp", "eq." + camp);
-  p.set("full_code", "eq." + routeCode);
-  p.set("limit", "1");
-  const rows = await mwFetch(env, "/rest/v1/" + MW_ROUTE_TABLE + "?" + p.toString(), { method: "GET" });
-  return Array.isArray(rows) ? rows[0] || null : null;
-}
-async function mwTonestVendor(env) {
-  const wanted = clean(env.TONEST_VENDOR_NAME) || TONEST_VENDOR_DEFAULT;
-  let p = new URLSearchParams();
-  p.set("select", "id,name,business_number");
-  p.set("name", "eq." + wanted);
-  p.set("limit", "2");
-  let rows = await mwFetch(env, "/rest/v1/" + MW_VENDOR_TABLE + "?" + p.toString(), { method: "GET" });
-  let list = Array.isArray(rows) ? rows : [];
-  if (!list.length) {
-    p = new URLSearchParams();
-    p.set("select", "id,name,business_number");
-    p.set("name", "ilike.*투네스트*");
-    p.set("limit", "10");
-    rows = await mwFetch(env, "/rest/v1/" + MW_VENDOR_TABLE + "?" + p.toString(), { method: "GET" });
-    list = Array.isArray(rows) ? rows : [];
-  }
-  const exact = list.find(v => clean(v.name) === wanted) || list[0] || null;
-  if (!exact?.business_number) throw httpError(500, `MAROOWELL vendors에서 '${wanted}' 사업자번호를 찾을 수 없습니다.`);
-  return exact;
-}
-async function mwVendorNameByBusinessNumber(env, businessNumber) {
-  const bn = digits(businessNumber);
-  if (!bn) return null;
-  const p = new URLSearchParams();
-  p.set("select", "name,business_number");
-  p.set("limit", "1000");
-  const rows = await mwFetch(env, "/rest/v1/" + MW_VENDOR_TABLE + "?" + p.toString(), { method: "GET" });
-  const found = (Array.isArray(rows) ? rows : []).find(v => digits(v.business_number) === bn);
-  return found?.name || null;
-}
-async function mwEnsureRoute(env, record) {
-  let route = await mwRouteByCode(env, record.camp, record.route_code);
-  const vendor = await mwTonestVendor(env);
-  const patch = {
-    camp: record.camp,
-    code: record.route_code,
-    full_code: record.route_code,
-    delivery_location_name: record.delivery_location_name || null,
-    delivery_location_address: record.delivery_location_address || null,
-    [record.wave === "WAVE2" ? "vendor_business_number_2w" : "vendor_business_number_1w"]: vendor.business_number,
-    is_active: true
-  };
-  if (route?.id != null) {
-    const rows = await mwFetch(env, `/rest/v1/${MW_ROUTE_TABLE}?id=eq.${route.id}&select=*`, {
-      method: "PATCH",
-      headers: { Prefer: "return=representation" },
-      body: JSON.stringify(patch)
-    });
-    return Array.isArray(rows) ? rows[0] || route : rows || route;
-  }
-  const rows = await mwFetch(env, `/rest/v1/${MW_ROUTE_TABLE}?select=*`, {
-    method: "POST",
-    headers: { Prefer: "return=representation" },
-    body: JSON.stringify(patch)
-  });
-  route = Array.isArray(rows) ? rows[0] || null : rows;
-  if (!route?.id) throw httpError(500, "MAROOWELL 라우트 PK 생성에 실패했습니다.");
-  return route;
-}
-
-async function mwMasterUpdate(env, id, record) {
-  const payload = {
-    p_id: Number(id),
-    p_new_camp: record.camp,
-    p_new_code: record.route_code,
-    p_actor_user_id: null,
-    p_delivery_location_name: record.delivery_location_name || null,
-    p_delivery_location_address: record.delivery_location_address || null
-  };
-  await mwFetch(env, "/rest/v1/rpc/mw_route_master_update", {
-    method: "POST",
-    body: JSON.stringify(payload)
-  });
-  const vendor = await mwTonestVendor(env);
-  await mwFetch(env, `/rest/v1/${MW_ROUTE_TABLE}?id=eq.${id}`, {
-    method: "PATCH",
-    headers: { Prefer: "return=minimal" },
-    body: JSON.stringify({ [record.wave === "WAVE2" ? "vendor_business_number_2w" : "vendor_business_number_1w"]: vendor.business_number, is_active: true })
-  });
-}
-
 async function mwBaseRow(env, subId, camp, routeCode) {
   let p = new URLSearchParams();
   p.set("select", "*");
@@ -500,16 +399,14 @@ async function mwEnsureLegacy(env, id, record) {
     });
   }
 }
-async function pushAllToMaroowell(env, id, record, rename = true) {
-  if (rename) await mwMasterUpdate(env, id, record);
+async function pushDetailsToMaroowell(env, id, record) {
   await mwUpsertBaseAndRates(env, id, record);
   await mwReplaceDetails(env, id, record);
   await mwEnsureLegacy(env, id, record);
 }
 
-async function mwReadBusinessInfo(env, id) {
-  const route = await mwRouteById(env, id);
-  if (!route) return null;
+async function mwReadBusinessInfo(env, route) {
+  const id = route.id;
   const camp = clean(route.camp);
   const routeCode = code(route.full_code || route.code);
   const base = await mwBaseRow(env, id, camp, routeCode);
@@ -546,8 +443,7 @@ async function mwReadBusinessInfo(env, id) {
     route_details: Array.isArray(detailsRaw) ? detailsRaw : [],
     is_active: route.is_active !== false,
     wave: base?.wave === "주간" ? "WAVE2" : "WAVE1",
-    has_polygon: route.polygon_wgs84 != null,
-    night_vendor_name: await mwVendorNameByBusinessNumber(env, route.vendor_business_number_1w)
+    has_polygon: route.polygon_wgs84 != null
   };
 }
 
@@ -680,23 +576,31 @@ async function syncRoute(request, env, id) {
   await requireUser(request, env, true);
   const current = await findLocal(env, id);
   if (!current) throw httpError(404, "라우트 정보를 찾을 수 없습니다.");
-  if (!mwBase(env) || !mwKey(env)) throw httpError(503,
-    "투네스트 DB에는 저장되었습니다. MAROOWELL 연동 설정이 없어 동기화는 보류됩니다.");
-  let linked = Number(current.maroowell_subsubroute_id);
+  if (!env.MAP_API) throw httpError(503,
+    "투네스트 DB에는 저장되었습니다. 마닷 라우트 연결 설정이 없어 동기화는 보류됩니다.");
+  const detailsEnabled=Boolean(mwBase(env)&&mwKey(env));
+  let linked=current.maroowell_subsubroute_id==null?null:Number(current.maroowell_subsubroute_id);
+  if(linked===null){
+    // The local DB permits only one link to a Maroowell route. Avoid a
+    // remote side effect followed by a failed second local link.
+    const other=await findLocalByRoute(env,current.camp,current.route_code,current.wave==="WAVE1"?"WAVE2":"WAVE1");
+    if(other?.maroowell_subsubroute_id!=null)
+      throw httpError(409,"다른 시간대에 이미 연결된 라우트입니다. 쿠팡 라우트 지도에서 해당 시간대의 벤더를 선택해 주세요.");
+  }
   try {
-    if (!linked || linked <= 0) {
-      const created=await mwEnsureRoute(env,current);
-      linked=Number(created?.id);
-      if (!Number.isInteger(linked) || linked<=0) throw httpError(500,"MAROOWELL 라우트 ID가 유효하지 않습니다.");
-      // Persist the external ID immediately so retries never create duplicates.
-      await patchLocal(env,id,{maroowell_subsubroute_id:linked,maroowell_sync_status:"pending"});
+    const route=await linkTenantRoute(env,current,linked);
+    if (linked===null) {
+      linked=route.id;
+      // Persist the verified external ID before optional detail sync.
+      if(detailsEnabled)await patchLocal(env,id,{maroowell_subsubroute_id:linked,maroowell_sync_status:"pending"});
     }
-    await pushAllToMaroowell(env,linked,current,true);
+    if(detailsEnabled)await pushDetailsToMaroowell(env,linked,current);
     const saved=await patchLocal(env,id,{
       maroowell_subsubroute_id:linked,
-      maroowell_sync_status:"synced",maroowell_sync_error:null
+      maroowell_sync_status:detailsEnabled?"synced":"pending",maroowell_sync_error:null
     });
-    return json(request,{row:saved,local_saved:true,maroowell_synced:true});
+    if(!saved)throw httpError(409,"투네스트 라우트 연결 상태를 확인해 주세요.");
+    return json(request,{row:saved,local_saved:true,route_vendor_synced:true,maroowell_synced:detailsEnabled});
   }catch(error){
     const message=String(error?.message || error).slice(0,400);
     try { await patchLocal(env,id,{
@@ -715,40 +619,65 @@ async function softDeleteRoute(request, env, id) {
   return json(request, { row: saved });
 }
 
-function isTonestNightVendor(name) {
-  const n = clean(name).replace(/\s+/g, "").toLowerCase();
-  const target = TONEST_VENDOR_DEFAULT.replace(/\s+/g, "").toLowerCase();
-  return n === target || n.includes("투네스트");
-}
 async function fromMap(request, env) {
   await requireUser(request, env, true);
-  const body = await readJson(request);
-  const source = body?.source || body?.row || body;
-  const id = Number(source?.id ?? source?.maroowell_subsubroute_id ?? body?.route_info_id);
-  if (!Number.isSafeInteger(id) || id<=0) throw httpError(400, "MAROOWELL route id가 필요합니다.");
-
-  const mwInfo = await mwReadBusinessInfo(env, id);
-  if (!mwInfo) throw httpError(404, "MAROOWELL 라우트를 찾을 수 없습니다.");
-  const linkedRows = await tnFetch(env, `/rest/v1/${TABLE}?maroowell_subsubroute_id=eq.${id}&select=*&limit=1`, {method:'GET'});
-  let existing = Array.isArray(linkedRows) ? linkedRows[0] || null : null;
-  if (!existing) existing = await findLocalByRoute(env,mwInfo.camp,mwInfo.route_code,"WAVE1");
-
-  // 지도에서 먼저 만든 경우: 야간 벤더가 TO:NEST일 때만 자동 등록.
-  if (!existing && !isTonestNightVendor(mwInfo.night_vendor_name)) {
-    return json(request, {
-      ok: true,
-      skipped: true,
-      reason: "night_vendor_not_tonest",
-      night_vendor_name: mwInfo.night_vendor_name || null
-    });
+  const body=await readJson(request);
+  const source=body?.source||body?.row||body;
+  const id=Number(source?.id??source?.maroowell_subsubroute_id??body?.route_info_id);
+  const camp=clean(source?.camp||body?.camp);
+  const routeCode=code(source?.full_code||source?.code||body?.route_code||body?.code);
+  if(!Number.isSafeInteger(id)||id<=0||!camp||!routeCode)throw httpError(400,"마닷 라우트를 다시 조회해 주세요.");
+  // Validate the external ID and wave assignments independently of browser input.
+  const rows=await routeRows(env,camp,routeCode,"exact");
+  const route=rows.find(r=>r.id===id&&r.camp===camp&&code(r.full_code||r.code)===routeCode);
+  if(!route)throw httpError(404,"마닷에 저장된 라우트를 찾을 수 없습니다.");
+  const tenant=tenantVendorId(env);
+  const linked=await tnFetch(env,`/rest/v1/${TABLE}?maroowell_subsubroute_id=eq.${id}&select=*&limit=1`,{method:"GET"});
+  let existing=linked?.[0]||null;
+  const skip=reason=>json(request,{ok:true,skipped:true,reason});
+  if(existing){
+    const field=existing.wave==="WAVE1"?"vendor_1w_id":existing.wave==="WAVE2"?"vendor_2w_id":null;
+    if(!field||route[field]!==tenant)return skip("wave_vendor_not_tonest");
+  }else{
+    // Preserve the map's night-only auto-registration rule.
+    if(route.vendor_1w_id!==tenant)return skip("night_vendor_not_tonest");
+    existing=await findLocalByRoute(env,camp,routeCode,"WAVE1");
+    if(existing?.maroowell_subsubroute_id!=null&&Number(existing.maroowell_subsubroute_id)!==id)
+      throw httpError(409,"이미 다른 마닷 라우트에 연결되어 있습니다.");
   }
+  if(existing?.is_active===false)return skip("inactive");
+  const link={maroowell_subsubroute_id:id,camp,route_code:routeCode,
+    delivery_location_name:route.delivery_location_name??null,
+    delivery_location_address:route.delivery_location_address??null};
+  let saved;
+  if(existing){
+    // A pending local edit must survive a map-only save.
+    const patch=existing.maroowell_sync_status==="pending"||existing.maroowell_sync_status==="error"
+      ? {maroowell_subsubroute_id:id}:link;
+    saved=await patchLocal(env,existing.id,patch);
+  }else{
+    const info=mwBase(env)&&mwKey(env)?await mwReadBusinessInfo(env,route):{};
+    saved=await insertLocal(env,{...localPayload({...info,...link,wave:"WAVE1"}),...link,
+      maroowell_sync_status:"synced",maroowell_sync_error:null});
+  }
+  if(!saved)throw httpError(409,"투네스트 라우트 연결 상태를 확인해 주세요.");
+  return json(request,{ok:true,created:!existing,row:{...saved,has_polygon:route.polygon_wgs84!=null,maroowell_exists:true}});
+}
 
-  const baseRecord = localPayload(mwInfo, existing);
-  if(!existing&&!baseRecord.wave)baseRecord.wave="WAVE1";
-  const saved = existing
-    ? await patchLocal(env, existing.id, {...baseRecord,maroowell_subsubroute_id:id,maroowell_sync_status:"synced",maroowell_sync_error:null})
-    : await insertLocal(env,{...baseRecord,maroowell_subsubroute_id:id,maroowell_sync_status:"synced",maroowell_sync_error:null});
-  return json(request, { ok: true, created: !existing, row: { ...(saved || {}), has_polygon: mwInfo.has_polygon, maroowell_exists: true } });
+async function mapApi(request,env,url,path){
+  await requireUser(request,env,true);
+  const p=url.searchParams;
+  if(request.method==="GET"&&path==="/map/vendors"){
+    return json(request,{rows:await searchVendors(env,p.get("q"))});
+  }
+  if(request.method==="GET"&&path==="/map/routes"){
+    return json(request,{rows:await routeRows(env,p.get("camp"),p.get("code")||"",p.get("mode")||"prefix")});
+  }
+  const match=path.match(/^\/map\/routes\/([1-9]\d*)$/);
+  if((request.method==="POST"&&path==="/map/routes")||(request.method==="PATCH"&&match)){
+    return json(request,{row:await saveMapRoute(env,match?Number(match[1]):null,await readJson(request))});
+  }
+  throw httpError(404,"지원하지 않는 지도 요청입니다.");
 }
 
 export default {
@@ -772,6 +701,7 @@ export default {
           ok: true,
           service: "tonest-route-info-v5-independent-pk",
           unifiedPk: false, independentPk: true,
+          routeVendorApi: env.MAP_API && env.TONEST_VENDOR_ID ? "uuid-v1" : null,
           tonestSupabase: Boolean(supabaseBase(env) && serviceKey(env)),
           maroowellSupabase: Boolean(mwBase(env) && mwKey(env)),
           time: new Date().toISOString()
@@ -798,6 +728,7 @@ export default {
         };
         return json(request,await loadNativeRealtime(read));
       }
+      if (path.startsWith("/map/")) return await mapApi(request,env,url,path);
       if (path === "/native-map" && request.method === "GET") return await nativeMap(request,env,url);
       if (path === "/camps" && request.method === "GET") return await listArrivalCamps(request,env);
       if (path === "/routes") {

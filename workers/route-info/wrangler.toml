@@ -12,3 +12,12 @@ enabled = true
 binding = "CAMP_DIRECTORY"
 service = "coupang-camps"
 entrypoint = "RealtimeCampDirectory"
+
+# Maroowell vendors.id for TO:NEST. Separate from tenant-local vendor and route IDs.
+[vars]
+TONEST_VENDOR_ID = "caea7529-5dab-4b70-aef1-745d7adc6056"
+
+[[services]]
+binding = "MAP_API"
+service = "coupang-camps"
+entrypoint = "RoutePartnerApi"

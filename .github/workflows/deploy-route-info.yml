@@ -9,6 +9,7 @@ on:
       - 'tests/schedule-meta-sample.test.mjs'
       - 'tests/schedule-multi-camp.test.mjs'
       - 'tests/route-info-auth.test.mjs'
+      - 'tests/route-vendor.test.mjs'
       - 'tests/route-info-local-save.test.mjs'
       - 'tests/route-info-loading.test.mjs'
       - 'tests/native-realtime.test.mjs'
@@ -31,7 +32,7 @@ jobs:
       - name: Verify Worker code syntax
         run: node --check workers/route-info/entry.js
       - name: Test auth errors, CORS and route handlers
-        run: node --test tests/route-info-auth.test.mjs tests/route-info-local-save.test.mjs tests/route-info-loading.test.mjs tests/native-realtime.test.mjs
+        run: node --test tests/route-vendor.test.mjs tests/route-info-auth.test.mjs tests/route-info-local-save.test.mjs tests/route-info-loading.test.mjs tests/native-realtime.test.mjs
       - name: Verify source-ported schedule and META adapters
         run: node --test tests/schedule-port.test.mjs tests/schedule-meta-sample.test.mjs tests/schedule-multi-camp.test.mjs
       - name: Deploy route-info Worker keeping existing secrets
