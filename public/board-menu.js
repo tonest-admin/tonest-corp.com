@@ -148,6 +148,11 @@
       const items=panel.querySelectorAll("[data-super-only]");
       items.forEach(el=>el.hidden=true);
       try{
+        if(window.TonestWeb){
+          const user=await window.TonestWeb.user();
+          if(seq===accessSeq&&user?.role==="super_admin")items.forEach(el=>el.hidden=false);
+          return;
+        }
         const session=JSON.parse(sessionStorage.getItem("sb-vgwyhdqofjzqfajtolaj-auth-token")||"null");
         if(!session?.access_token)return;
         const r=await fetch("https://coupang-camps.tonest-admin.workers.dev/me",{headers:{Authorization:"Bearer "+session.access_token},cache:"no-store"});

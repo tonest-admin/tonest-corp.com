@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'login-worker.js'
+      - 'workers/web-auth/**'
+      - 'tests/web-auth.test.mjs'
       - 'wrangler.toml'
       - 'public/**'
       - '.github/workflows/deploy-login-worker.yml'
@@ -19,6 +21,11 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Verify web session, origin and embedded app contracts
+        run: node --test tests/web-auth.test.mjs
       - name: Deploy login worker and static assets
         uses: cloudflare/wrangler-action@v3
         with:

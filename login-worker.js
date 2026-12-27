@@ -1,3 +1,9 @@
+import { config } from "./workers/web-auth/identity.js";
+import { authorize, denied, limitedJson, sameSite, sessions, throttle } from "./workers/web-auth/session.js";
+import { gateway } from "./workers/web-auth/gateway.js";
+import { WEB, harden, nativePage, nativeTicket, serveHtml } from "./workers/web-auth/pages.js";
+export { TonestWebStore } from "./workers/web-auth/store.js";
+
 const ALLOWED_ORIGINS = new Set([
   "https://tonest-corp.com",
   "https://www.tonest-corp.com"
@@ -34,14 +40,6 @@ function json(request, data, status = 200) {
       "Cache-Control": "no-store"
     }
   });
-}
-
-function publicSupabaseKey(env) {
-  return String(
-    env.SUPABASE_PUBLISHABLE_KEY ||
-    env.SUPABASE_ANON_KEY ||
-    ""
-  ).trim();
 }
 
 function normalizeEmail(value) {
@@ -84,23 +82,11 @@ function mapSignupError(payload, status) {
     return "가입 요청이 너무 많습니다. 잠시 후 다시 시도해주세요.";
   }
 
-  return message || "회원가입 처리 중 오류가 발생했습니다.";
+  return "회원가입 처리 중 오류가 발생했습니다.";
 }
 
 async function handleAuthConfig(request, env) {
-  const supabaseUrl = String(env.SUPABASE_URL || "").trim();
-  const supabaseKey = publicSupabaseKey(env);
-
-  if (!supabaseUrl || !supabaseKey) {
-    return json(
-      request,
-      {
-        ok: false,
-        message: "Supabase 공개 설정이 누락되었습니다."
-      },
-      500
-    );
-  }
+  const {url:supabaseUrl,key:supabaseKey}=config(env);
 
   return json(request, {
     ok: true,
@@ -110,7 +96,7 @@ async function handleAuthConfig(request, env) {
 }
 
 async function handleSignup(request, env) {
-  if (!isAllowedOrigin(request)) {
+  if (!sameSite(request)) {
     return json(
       request,
       {
@@ -121,35 +107,10 @@ async function handleSignup(request, env) {
     );
   }
 
-  const supabaseUrl = String(env.SUPABASE_URL || "").trim();
-  const supabaseKey = publicSupabaseKey(env);
+  const {url:supabaseUrl,key:supabaseKey}=config(env);
 
-  if (!supabaseUrl || !supabaseKey) {
-    return json(
-      request,
-      {
-        ok: false,
-        message: "Supabase 설정이 누락되었습니다."
-      },
-      500
-    );
-  }
-
-  let body;
-
-  try {
-    body = await request.json();
-  } catch {
-    return json(
-      request,
-      {
-        ok: false,
-        message: "잘못된 요청 형식입니다."
-      },
-      400
-    );
-  }
-
+  const body=await limitedJson(request);
+  if(!body)return denied(400);
   const displayName = cleanText(body?.display_name, 50);
   const email = normalizeEmail(body?.email);
   const password = String(body?.password || "");
@@ -198,7 +159,10 @@ async function handleSignup(request, env) {
     "/auth/v1/signup?redirect_to=" +
     encodeURIComponent(redirectTo);
 
+  const rate=await throttle(request,env,"signup");
+  if(rate.error)return rate.error;
   const signupResponse = await fetch(signupUrl, {
+    redirect:"manual",signal:AbortSignal.timeout(10000),
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -248,163 +212,69 @@ async function handleSignup(request, env) {
   });
 }
 
-async function asHtml(response) {
-  const body = await response.text();
-  const headers = new Headers(response.headers);
+const build="tn-cookie-20261227-v1";
 
-  headers.set(
-    "Content-Type",
-    "text/html; charset=utf-8"
-  );
-  headers.set(
-    "Cache-Control",
-    "no-store, no-cache, must-revalidate"
-  );
-  headers.set("Pragma", "no-cache");
-  headers.delete("Content-Length");
-
-  return new Response(body, {
-    status: response.status,
-    headers
-  });
+async function dispatch(request,env){
+  const url=new URL(request.url);
+  const path=url.pathname.replace(/\/+$/,"")||"/";
+  if(path==="/health"&&request.method==="GET"){
+    config(env);
+    const sessionBinding=await env.WEB_SESSIONS.getByName("health").ready();
+    const ok=!!env.ASSETS?.fetch&&sessionBinding;
+    return json(request,{ok,service:"tonest-login",frontend:"cloudflare-assets",
+      assetsBinding:!!env.ASSETS?.fetch,build,sessionBinding,time:new Date().toISOString()},ok?200:503);
+  }
+  if(url.protocol==="http:"&&["GET","HEAD"].includes(request.method)&&ALLOWED_ORIGINS.has("https://"+url.host)){
+    url.protocol="https:";
+    return Response.redirect(url.toString(),308);
+  }
+  if(!ALLOWED_ORIGINS.has(url.origin))return denied(403);
+  if(path.startsWith("/api/session/"))return sessions(request,env,path);
+  if(path.startsWith("/api/web/"))return gateway(request,env,url);
+  if(path==="/api/native/page")return nativeTicket(request,env);
+  if(request.method==="OPTIONS"&&isAllowedOrigin(request)){
+    return new Response(null,{status:204,headers:corsHeaders(request)});
+  }
+  if(path==="/auth-config"&&request.method==="GET")return handleAuthConfig(request,env);
+  if(path==="/signup"&&request.method==="POST")return handleSignup(request,env);
+  if(!["GET","HEAD"].includes(request.method))return denied(405);
+  if(!env.ASSETS?.fetch)return denied(503);
+  if(path==="/"||path==="/index.html"||path==="/signup")
+    return serveHtml(request,env,path==="/signup"?path:"/index.html","auth");
+  if(path==="/privacy"||path==="/app")return serveHtml(request,env,path,"public");
+  if(WEB.has(path)){
+    const view=await nativePage(request,env,path);
+    if(view)return view;
+    const current=await authorize(request,env);
+    if(current.status===503)return denied(503);
+    if(current.status!==200){
+      const dest=new URL("/",url);
+      dest.searchParams.set("next",path+url.search);
+      return new Response(null,{status:302,headers:{location:dest.href,"cache-control":"private, no-store"}});
+    }
+    if(current.level<WEB.get(path)){
+      return new Response('<!doctype html><html lang="ko"><meta charset="utf-8"><title>접근 권한</title><p>이 화면을 볼 권한이 없습니다.</p><a href="/home">운영 홈으로</a></html>',
+        {status:403,headers:{"content-type":"text/html; charset=utf-8","cache-control":"private, no-store"}});
+    }
+    return serveHtml(request,env,path,"web");
+  }
+  // No default pass-through for encoded, alternate or new HTML routes.
+  if(!/^\/(?:[\w-]+\.(?:js|css|png|ico|webp|svg|woff2?)|app_version\.json|downloads\/[\w.-]+\.apk)$/.test(url.pathname))
+    return denied(404);
+  const asset=await env.ASSETS.fetch(request);
+  if(path!=="/tn-web-session.js")return asset;
+  const headers=new Headers(asset.headers);
+  headers.set("cache-control","no-store");
+  return new Response(asset.body,{status:asset.status,headers});
 }
 
 export default {
-  async fetch(request, env) {
-    try {
-      const url = new URL(request.url);
-      const path =
-        url.pathname.replace(/\/+$/, "") || "/";
-
-      if (request.method === "OPTIONS") {
-        if (!isAllowedOrigin(request)) {
-          return new Response(null, {
-            status: 403
-          });
-        }
-
-        return new Response(null, {
-          status: 204,
-          headers: corsHeaders(request)
-        });
-      }
-
-      if (
-        path === "/health" &&
-        request.method === "GET"
-      ) {
-        return json(request, {
-          ok: true,
-          service: "tonest-login",
-          frontend: "cloudflare-assets",
-          assetsBinding:
-            !!env.ASSETS &&
-            typeof env.ASSETS.fetch === "function",
-          time: new Date().toISOString()
-        });
-      }
-
-      if (
-        path === "/auth-config" &&
-        request.method === "GET"
-      ) {
-        return handleAuthConfig(
-          request,
-          env
-        );
-      }
-
-      if (
-        path === "/signup" &&
-        request.method === "POST"
-      ) {
-        return handleSignup(
-          request,
-          env
-        );
-      }
-
-      if (
-        !env.ASSETS ||
-        typeof env.ASSETS.fetch !== "function"
-      ) {
-        return new Response(
-          "ASSETS binding missing",
-          {
-            status: 500,
-            headers: {
-              "Content-Type":
-                "text/plain; charset=utf-8",
-              "Cache-Control": "no-store"
-            }
-          }
-        );
-      }
-
-      /*
-       * public/ 전체를 Cloudflare Assets로 서비스.
-       *
-       * public/index.html  -> /
-       * public/signup      -> /signup
-       * public/home        -> /home
-       * public/tonest_info -> /tonest_info
-       *
-       * 앞으로 확장자 없는 파일을 public/에 추가하면
-       * Worker 수정 없이 그대로 /파일명 URL로 사용.
-       */
-
-      if (path === "/") {
-        url.pathname = "/index.html";
-      }
-
-      const assetRequest = new Request(
-        url.toString(),
-        request
-      );
-
-      const response =
-        await env.ASSETS.fetch(assetRequest);
-
-      if (!response.ok) {
-        return response;
-      }
-
-      const fileName =
-        path === "/"
-          ? "index.html"
-          : path
-              .split("/")
-              .filter(Boolean)
-              .pop() || "";
-
-      const isHtml =
-        path === "/" ||
-        !fileName.includes(".") ||
-        fileName
-          .toLowerCase()
-          .endsWith(".html");
-
-      if (isHtml) {
-        return asHtml(response);
-      }
-
-      return response;
-
-    } catch (error) {
-      console.error(
-        "TONEST LOGIN WORKER ERROR",
-        error
-      );
-
-      return json(
-        request,
-        {
-          ok: false,
-          message:
-            "서버 처리 중 오류가 발생했습니다."
-        },
-        500
-      );
+  async fetch(request,env){
+    try{return harden(await dispatch(request,env),request)}
+    catch{
+      // Never log credential payloads, upstream responses, headers or ticket IDs.
+      console.warn("TONEST_WEB_AUTH_UNAVAILABLE");
+      return harden(denied(503),request);
     }
   }
 };

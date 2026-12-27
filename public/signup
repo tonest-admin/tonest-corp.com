@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#16a7a4">
   <link rel="icon" href="/favicon.ico?v=5" type="image/x-icon">
   <link rel="shortcut icon" href="/favicon.ico?v=5" type="image/x-icon">
-<style>
+<style nonce="__TN_NONCE__">
     :root{
       --bg:#f6f9f8;--card:#fff;--line:#dfe8e6;--line2:#edf3f2;
       --text:#172124;--muted:#708083;--primary:#16a7a4;--primary2:#118b89;
@@ -114,8 +114,10 @@
   </main>
 </div>
 
-<script>
+<script nonce="__TN_NONCE__">
 (() => {
+  // Verification links can contain a one-time Supabase fragment. Never persist it.
+  if(location.hash)history.replaceState(null,"",location.pathname+location.search);
   const AUTH_WORKER_URL = location.origin;
 
   const form = document.getElementById("signupForm");

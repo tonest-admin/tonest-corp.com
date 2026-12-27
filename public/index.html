@@ -7,8 +7,7 @@
   <meta name="theme-color" content="#16a7a4">
   <link rel="icon" href="/favicon.ico?v=5" type="image/x-icon">
   <link rel="shortcut icon" href="/favicon.ico?v=5" type="image/x-icon">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <style>
+  <style nonce="__TN_NONCE__">
     :root{
       --bg:#f6f9f8;--card:#fff;--line:#dfe8e6;--line2:#edf3f2;
       --text:#172124;--muted:#708083;--primary:#16a7a4;--primary2:#118b89;
@@ -118,9 +117,8 @@
   </main>
 </div>
 
-<script>
+<script nonce="__TN_NONCE__">
 (() => {
-  const AUTH_WORKER_URL = location.origin;
   const SAVED_EMAIL_KEY = "tonest_saved_login_email";
 
   const email = document.getElementById("email");
@@ -129,91 +127,39 @@
   const signInBtn = document.getElementById("signIn");
   const status = document.getElementById("status");
 
-  let supabaseClient = null;
+
 
   const setStatus = (message, type = "") => {
     status.textContent = message || "";
     status.className = "status" + (type ? " " + type : "");
   };
 
-  function safeNextPath() {
-    const params = new URLSearchParams(location.search);
-    const next = params.get("next");
-    if (!next || !next.startsWith("/") || next.startsWith("//")) return "/home";
-    return next;
-  }
-
-  async function initSupabase() {
-    if (supabaseClient) return supabaseClient;
-
-    const res = await fetch(AUTH_WORKER_URL + "/auth-config", {
-      method: "GET",
-      cache: "no-store"
-    });
-
-    const config = await res.json().catch(() => ({}));
-
-    if (!res.ok || !config.supabaseUrl || !config.supabaseKey) {
-      throw new Error(config.message || "로그인 설정을 불러오지 못했습니다.");
-    }
-
-    if (!window.supabase?.createClient) {
-      throw new Error("Supabase 라이브러리를 불러오지 못했습니다.");
-    }
-
-    supabaseClient = window.supabase.createClient(
-      config.supabaseUrl,
-      config.supabaseKey,
-      {
-        auth: {
-          persistSession: true,
-          storage: window.sessionStorage,
-          autoRefreshToken: true,
-          detectSessionInUrl: true
-        }
-      }
-    );
-
-    return supabaseClient;
-  }
-
-  function profileStatusMessage(profile) {
-    switch (profile?.status) {
-      case "pending":
-        return "관리자 승인 대기 중인 계정입니다.";
-      case "suspended":
-        return "사용이 정지된 계정입니다. 관리자에게 문의해주세요.";
-      case "rejected":
-        return "가입 승인이 거절된 계정입니다. 관리자에게 문의해주세요.";
-      default:
-        return "계정 상태를 확인할 수 없습니다.";
+  // App WebViews own their native session. Do not trigger their logout bridge.
+  if(!window.TonestBridge && !window.webkit?.messageHandlers?.TonestBridge){
+    for (const storage of ["sessionStorage","localStorage"]) {
+      try { window[storage].removeItem("sb-vgwyhdqofjzqfajtolaj-auth-token"); } catch {}
     }
   }
 
-  async function enforceAccountState(client, userId) {
-    const { data: profile, error } = await client
-      .from("profiles")
-      .select("user_id,email,display_name,role,status")
-      .eq("user_id", userId)
-      .maybeSingle();
-
-    if (error) throw error;
-
-    if (!profile) {
-      await client.auth.signOut();
-      throw new Error("회원 프로필이 생성되지 않았습니다. 관리자에게 문의해주세요.");
-    }
-
-    if (profile.status !== "active") {
-      const message = profileStatusMessage(profile);
-      await client.auth.signOut();
-      throw new Error(message);
-    }
-
-    return profile;
+  function safeNextPath(){
+    const next=new URLSearchParams(location.search).get("next")||"";
+    if(!/^\/[a-z_]+(?:[?#]|$)/.test(next)||/[\\\x00-\x1f]/.test(next))return "/home";
+    const url=new URL(next,location.origin);
+    if(url.origin!==location.origin||!["/home","/realtime","/tonest_schedule","/tonest_info",
+      "/coupang_camp","/coupang_camp_map","/route_info","/coupang_route_map","/admin_access",
+      "/tonest_account_upload","/tonest_payout","/zipcode_search","/cleansing_history"].includes(url.pathname))
+      return "/home";
+    return url.pathname+url.search;
+  }
+  async function currentUser(){
+    const res=await fetch("/api/session/me",{credentials:"same-origin",redirect:"error",cache:"no-store"});
+    if(res.status===401||res.status===403)return null;
+    if(!res.ok)throw Error("로그인 상태를 확인할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    return (await res.json()).user;
   }
 
   async function signIn() {
+    if(signInBtn.disabled)return;
     const em = (email.value || "").trim().toLowerCase();
     const pw = password.value || "";
 
@@ -234,17 +180,23 @@
     setStatus("로그인 중...");
 
     try {
-      const client = await initSupabase();
-
-      const { data, error } = await client.auth.signInWithPassword({
-        email: em,
-        password: pw
+      const response=await fetch("/api/session/login",{
+        method:"POST",credentials:"same-origin",redirect:"error",cache:"no-store",
+        headers:{"content-type":"application/json"},body:JSON.stringify({email:em,password:pw})
       });
-
-      if (error) throw error;
-      if (!data?.user?.id) throw new Error("로그인 사용자 정보를 확인할 수 없습니다.");
-
-      await enforceAccountState(client, data.user.id);
+      const result=await response.json().catch(()=>({}));
+      if(!response.ok||!result?.user?.id){
+        const message={
+          invalid_credentials:"이메일 또는 비밀번호가 올바르지 않습니다.",
+          inactive_account:"승인된 활성 계정만 로그인할 수 있습니다. 관리자에게 문의해 주세요.",
+          app_only:"앱 전용 계정입니다. 투네스트 앱에서 로그인해 주세요.",
+          rate_limited:"로그인 시도가 많습니다. 잠시 후 다시 시도해 주세요."
+        }[result.error];
+        throw Error(message||"로그인 서버에 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+      }
+      password.value="";
+      const verified=await currentUser();
+      if(verified?.id!==result.user.id)throw Error("로그인 세션을 확인하지 못했습니다. 브라우저의 쿠키 설정을 확인해 주세요.");
 
       try {
         if (rememberEmail.checked) {
@@ -257,11 +209,7 @@
       setStatus("로그인 성공", "success");
       location.replace(safeNextPath());
     } catch (err) {
-      let message = err?.message || "로그인에 실패했습니다.";
-      if (message === "Invalid login credentials") {
-        message = "이메일 또는 비밀번호가 올바르지 않습니다.";
-      }
-      setStatus(message, "error");
+      setStatus(err?.message || "로그인에 실패했습니다.", "error");
     } finally {
       signInBtn.disabled = false;
       signInBtn.textContent = "로그인";
@@ -286,23 +234,9 @@
     if (event.key === "Enter") password.focus();
   });
 
-  (async () => {
-    try {
-      const client = await initSupabase();
-      const { data: { session } } = await client.auth.getSession();
-
-      if (!session?.user?.id) return;
-
-      try {
-        await enforceAccountState(client, session.user.id);
-        location.replace(safeNextPath());
-      } catch (err) {
-        setStatus(err?.message || String(err), "error");
-      }
-    } catch (err) {
-      setStatus(err?.message || String(err), "error");
-    }
-  })();
+  currentUser().then(user=>{
+    if (user?.id&&!signInBtn.disabled)location.replace(safeNextPath());
+  }).catch(error=>setStatus(error.message,"error"));
 })();
 </script>
 </body>

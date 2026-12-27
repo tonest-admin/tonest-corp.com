@@ -2,6 +2,8 @@ name = "login"
 main = "login-worker.js"
 compatibility_date = "2026-10-02"
 
+# /admin/* belongs to a more specific Worker route on our own domain.
+compatibility_flags = ["global_fetch_strictly_public"]
 keep_vars = true
 
 routes = [
@@ -14,3 +16,23 @@ directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
 html_handling = "none"
+
+[[durable_objects.bindings]]
+name = "WEB_SESSIONS"
+class_name = "TonestWebStore"
+
+[[migrations]]
+tag = "tn-web-session-v1"
+new_sqlite_classes = ["TonestWebStore"]
+
+[[services]]
+binding = "CAMP_API"
+service = "coupang-camps"
+
+[[services]]
+binding = "ROUTE_API"
+service = "route-info"
+
+[[services]]
+binding = "LIVE_API"
+service = "meta-direct-poc"

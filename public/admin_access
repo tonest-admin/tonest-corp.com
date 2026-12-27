@@ -1371,6 +1371,9 @@
                 ${esc(roleLabel(row.role))}
               </span>
 
+              ${row.role === "driver" || row.app_only === true
+                ? '<span class="badge amber">앱 전용</span>'
+                : row.app_only === false && row.status === "active" ? '<span class="badge primary">웹 허용</span>' : ""}
               <span class="badge ${statusClass(row.status)}">
                 ${esc(statusLabel(row.status))}
               </span>
@@ -1563,6 +1566,14 @@
           ? data.rows
           : [];
 
+      // The separate admin service may still return the older profile shape.
+      if(window.TonestWeb && state.rows.length){
+        try{
+          const {data:flags}=await state.supabase.from("profiles").select("user_id,app_only");
+          const byId=new Map((flags||[]).map(p=>[p.user_id,p.app_only]));
+          for(const row of state.rows)if(byId.has(row.user_id))row.app_only=byId.get(row.user_id);
+        }catch{} // Keep the unverified badge blank and preserve account management.
+      }
       state.stats =
         data.stats || state.stats;
 
