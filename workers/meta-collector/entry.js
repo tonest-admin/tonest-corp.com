@@ -1,5 +1,5 @@
-// Complete standalone replacement; no local module imports required.
-// Version: 2026-10-10-camp-fairness-v3
+import {expectedRounds, advanceProgress, tsMs, kstIso as kstIsoAt} from './rounds.mjs';
+import {matchAnonymousTracks} from './tracks.mjs';
 /**
  * TO:NEST META realtime collector - FULL
  *
@@ -93,19 +93,9 @@ function addDate(date, days) {
   return d.toISOString().slice(0, 10);
 }
 
-function kstIsoAt(ms) {
-  const d = new Date(ms + 9 * 3600000);
-  return d.toISOString().slice(0, -1);
-}
-
 const nowIso = () => kstIsoAt(Date.now());
 const sampleMinute = v => `${String(v || "").slice(0, 16)}:00`;
 
-function tsMs(v) {
-  if (!v) return NaN;
-  const s = String(v).replace(" ", "T");
-  return Date.parse(/[zZ]|[+-]\d\d:\d\d$/.test(s) ? s : `${s}+09:00`);
-}
 
 function minutesBetween(a, b) {
   const x = tsMs(a), y = tsMs(b);
@@ -751,15 +741,7 @@ function alignFreshSnapshot(rows, freshRows, ambiguousKeys = new Set()) {
   });
 }
 
-// Match anonymous records only against the immediately preceding successful poll.
-// Require mutually unique route overlap and nondecreasing completed count.
-function anonymousTrack(src, camp, routes, previous, incoming, used, at, snapshotAt){
-  const base=new Set(routes), d=deliveryMetric(src.deliverySummary||{});
-  const overlap=(a,b)=>a.filter(x=>b.has(x)).length;
-  const candidates=previous.filter(p=>p.camp_code===camp&&!p.driver_pk&&!p.coupang_id&&!p.driver_name&&!used.has(p.meta_worker_key)&&Math.abs(tsMs(p.last_seen_at)-tsMs(snapshotAt))<=15000&&tsMs(at)-tsMs(p.last_seen_at)<=600000&&Number(p.delivery_completed||0)<=d.completed&&overlap(p.actual_routes||[],base)>0);
-  const safe=candidates.filter(p=>incoming.filter(q=>q.camp===camp&&overlap(p.actual_routes||[],new Set(q.routes))>0).length===1);
-  return safe.length===1?safe[0]:null;
-}
+// Match anonymous records only after resolving scheduled and stable IDs.
 async function processBatch(env, cookies, batch, directory, lockToken) {
   await assertCollecting(env);
   const aggregate=batch.camp_code==='__ALL__';
@@ -785,11 +767,8 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
   const byKey = new Map();
   const now = nowIso();
   const expRounds = expectedRounds(batch);
-  const snapshotAt=batch.last_successful_snapshot_at||batch.last_polled_at;
   const used=new Set();
-  const incoming=metaRows.map(src=>({camp:resolveSourceCamp(src,mapIndex,aggregate).code,routes:uniq((src?.workerInfo?.workSubRoutes||[]).map(normRoute))}));
-
-  for (const src of metaRows) {
+  const incoming = metaRows.map(src => {
     const resolved=resolveSourceCamp(src,mapIndex,aggregate);
     const scopedSchedule=schedule.filter(r=>text(r.camp)===resolved.name||text(r.camp)===resolved.code);
     const w = src?.workerInfo || {};
@@ -811,19 +790,26 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
     const driverPk = matched[0]?.driver_pk != null
       ? Number(matched[0].driver_pk)
       : resolveDriverPk(directory, realCid, mappedName, resolved.name, batch.wave);
-    let key = aggregate
+    const key = aggregate
       ? 'camp:'+resolved.code+'|'+driverIdentity(driverPk, realCid, mappedName, workerKey(src))
       : driverIdentity(driverPk, realCid, mappedName, workerKey(src));
-    let prev=prevMap.get(key);
-    if(!driverPk&&!realCid&&!mappedName&&workerKey(src).startsWith('fallback:')){
-      prev=anonymousTrack(src,resolved.code,actualRoutes,prevRows,incoming,used,now,snapshotAt);
-      key=prev?.meta_worker_key||(aggregate?'camp:'+resolved.code+'|':'')+'anon:'+crypto.randomUUID();
-    }
+    const d = deliveryMetric(src?.deliverySummary || {});
+    return {src, resolved, scopedSchedule, w, matched, scheduledRoutes, realCid, mappedName, driverPk, key, d,
+      camp:resolved.code, routes:actualRoutes, completed:d.completed,
+      anonymous:driverPk == null && !realCid && !mappedName && workerKey(src).startsWith('fallback:')};
+  });
+  const tracks = matchAnonymousTracks(prevRows, incoming, batch, now);
+  for (const item of incoming) {
+    const {src, resolved, scopedSchedule, w, matched, scheduledRoutes, realCid, mappedName, driverPk, d,
+      routes:actualRoutes, anonymous} = item;
+    const prev = anonymous ? tracks.get(item) : prevMap.get(item.key);
+    const key = anonymous
+      ? prev?.meta_worker_key || (aggregate ? 'camp:'+resolved.code+'|' : '')+'anon:'+crypto.randomUUID()
+      : item.key;
     if(used.has(key))throw Error('Ambiguous duplicate worker identity');
     used.add(key);
     const accountType = text(matched[0]?.driver_account_type || w.workerAccountType || w.accountType) || null;
 
-    const d = deliveryMetric(src?.deliverySummary || {});
     const fb = collectionMetric(src?.freshbagSummary || {}, false);
     const ret = batch.wave === "WAVE1" ? null : collectionMetric(src?.returnSummary || {}, true);
 
@@ -935,6 +921,7 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
       raw_payload: {
         main: src,
         tracking_version: 3,
+        round_tracking: progress.roundTracking,
         route_alerts: routeAlerts,
         share_candidate: routeAlerts.length > 0,
         collected_at: now,
@@ -996,8 +983,8 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
   const campWorkCompletedAt = complete ? (newlyCompletedAt || batch.work_completed_at || null) : null;
   const campComplete = complete && !!campWorkCompletedAt;
   const stable = campComplete ? Number(batch.stable_complete_poll_count || 0) + 1 : 0;
-  const inferred = matched.some(r => r.completion_method === "stale_tail_30m");
-  const batchMethod = campComplete ? (inferred ? "stale_tail_30m" : (batch.completion_method || "exact_2poll")) : null;
+  const inferred = activeRows.find(r => ['stale_tail_30m','stale_tail_60m'].includes(r.completion_method));
+  const batchMethod = campComplete ? (inferred?.completion_method || 'exact_2poll') : null;
   const grace=tsMs(campWorkCompletedAt)+3600000;
   const dayFloor=tsMs(batch.schedule_date+'T21:00:00');
   const shouldFinalize=rows.length>0 && campComplete && stable>=2 && (metricsCloseReached(batch)||Date.now()>=(batch.wave==='WAVE1'?grace:Math.max(grace,dayFloor)));
@@ -1011,7 +998,7 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
     status: campComplete ? "completion_candidate" : "collecting",
     work_completed_at: campWorkCompletedAt,
     metrics_status: "collecting",
-    completion_method: campComplete ? (batch.completion_method || batchMethod) : null,
+    completion_method: batchMethod,
     completion_detected_at: campComplete ? (batch.completion_detected_at || now) : null,
     completion_candidate_at: campComplete ? (batch.completion_candidate_at || now) : null,
     poll_interval_seconds: 60,
@@ -1541,77 +1528,7 @@ async function maintainMetaSession(env) {
 // Worker entry
 // ============================================================================
 
-// TO:NEST night work has three rounds. Offset-free database times are KST.
-const expectedRounds = b => String(b?.wave || '').toUpperCase() === 'WAVE1' ? 3 : 2;
-const progressNumber = v => Math.max(0, Number(v) || 0);
-function progressRoundFields(prev, round) {
-  return {scan:prev?.[`round${round}_scan_started_at`] || (round===1?prev?.scan_started_at:null) || null,
-    delivery:prev?.[`round${round}_delivery_started_at`] || (round===1?prev?.delivery_started_at:null) || null,
-    completed:prev?.[`round${round}_completed_at`] || null,
-    detected:prev?.[`round${round}_completion_detected_at`] || null,
-    method:prev?.[`round${round}_completion_method`] || null};
-}
-function advanceProgress(prev, d, ret, fb, batch, now) {
-  const n=progressNumber, expRounds=expectedRounds(batch), night=batch.wave==='WAVE1';
-  const pairs=[[prev?.delivery_assigned,d.assigned],[prev?.delivery_scanned,d.scanned],
-    [prev?.delivery_completed,d.completed],[prev?.delivery_impossible,d.impossible],
-    [prev?.delivery_pdd_miss,d.pdd],[prev?.delivery_total,d.total],[prev?.freshbag_pending,fb.pending],
-    [prev?.freshbag_collected,fb.collected],[prev?.freshbag_uncollected,fb.uncollected]];
-  if(!night)pairs.push([prev?.return_pending,ret?.pending],[prev?.return_collected,ret?.collected],
-    [prev?.return_uncollected_raw,ret?.rawUn],[prev?.return_absent_raw,ret?.rawAbsent]);
-  const changed=!prev||pairs.some(([a,b])=>n(a)!==n(b));
-  // Assignments, cancellations and PDD misses do not establish actual scans/deliveries.
-  const scanMoved=prev?n(d.scanned)>n(prev.delivery_scanned)
-    ||(n(d.total)>n(prev.delivery_total)&&n(d.scanned)>0):n(d.scanned)>0||n(d.completed)>0;
-  const deliveryMoved=n(d.completed)>n(prev?.delivery_completed);
-  let currentRound=Math.max(1,Math.min(expRounds,n(prev?.current_round)||1));
-  const rounds={1:progressRoundFields(prev,1),2:progressRoundFields(prev,2),3:progressRoundFields(prev,3)};
-  let lastProgressAt=changed?now:(prev?.last_progress_at||now);
-  let lastScanActivityAt=scanMoved?now:(prev?.last_scan_activity_at||null);
-  if(!rounds[1].scan&&(n(d.scanned)>0||n(d.completed)>0))rounds[1].scan=now;
-  let advanced=false;
-  if(rounds[currentRound].completed&&scanMoved&&currentRound<expRounds){
-    currentRound++;advanced=true;rounds[currentRound].scan||=now;lastProgressAt=now;lastScanActivityAt=now;
-  }
-  if(deliveryMoved)rounds[currentRound].delivery||=now;
-  const deliveryDone=n(d.total)>0&&n(d.scanned)===0;
-  const returnDone=night||n(ret?.pending)===0, freshbagDone=n(fb.pending)===0;
-  const deliveryRemaining=n(d.scanned),returnRemaining=night?0:n(ret?.pending),freshbagRemaining=n(fb.pending);
-  const totalRemaining=deliveryRemaining+returnRemaining+freshbagRemaining;
-  const idleMinutes=Math.max(0,(tsMs(now)-tsMs(lastProgressAt))/60000)||0;
-  const invalidOldCompletion=!!prev?.work_completed_at&&(currentRound<expRounds||!rounds[currentRound].delivery);
-  const pendingIncreased=n(d.scanned)>n(prev?.delivery_scanned)||n(fb.pending)>n(prev?.freshbag_pending)
-    ||(!night&&n(ret?.pending)>n(prev?.return_pending));
-  const reopened=!!prev?.work_completed_at&&(scanMoved||pendingIncreased||invalidOldCompletion);
-  if(rounds[currentRound].completed&&(scanMoved||pendingIncreased)&&!advanced){
-    rounds[currentRound].completed=null;rounds[currentRound].detected=null;rounds[currentRound].method=null;
-  }
-  const roundHasDelivery=!!rounds[currentRound].delivery;
-  const candidate=deliveryDone&&returnDone&&freshbagDone&&roundHasDelivery&&!advanced&&!scanMoved&&!pendingIncreased;
-  const exactCandidate=candidate?(prev?.exact_complete_candidate_at||now):null;
-  const previousPollMs=tsMs(prev?.last_seen_at);
-  const exactConfirmed=candidate&&!!prev?.exact_complete_candidate_at
-    &&tsMs(prev.exact_complete_candidate_at)>=tsMs(rounds[currentRound].delivery)
-    &&Number.isFinite(previousPollMs)&&tsMs(now)>previousPollMs;
-  if(currentRound<expRounds&&roundHasDelivery&&!rounds[currentRound].completed&&(exactConfirmed||idleMinutes>=30)){
-    rounds[currentRound].completed=exactConfirmed?prev.exact_complete_candidate_at:kstIsoAt(tsMs(lastProgressAt)+60000);
-    rounds[currentRound].detected=now;rounds[currentRound].method=exactConfirmed?'round_exact_2poll':'idle_30m';
-  }
-  const finalRoundReady=currentRound>=expRounds&&roundHasDelivery;
-  const staleTailConfirmed=finalRoundReady&&deliveryRemaining<=2&&returnRemaining<=2&&freshbagRemaining<=2&&idleMinutes>=30;
-  let workCompletedAt=reopened?null:(prev?.work_completed_at||null);
-  let completionMethod=reopened?null:(prev?.completion_method||null);
-  let completionDetectedAt=reopened?null:(prev?.completion_detected_at||null);
-  if(!reopened&&!workCompletedAt&&finalRoundReady&&(exactConfirmed||staleTailConfirmed)){
-    workCompletedAt=exactConfirmed?prev.exact_complete_candidate_at:kstIsoAt(tsMs(lastProgressAt)+60000);
-    completionMethod=exactConfirmed?'exact_2poll':'stale_tail_30m';completionDetectedAt=now;
-  }
-  if(workCompletedAt){rounds[currentRound].completed||=workCompletedAt;rounds[currentRound].detected||=completionDetectedAt;rounds[currentRound].method||=completionMethod;}
-  return {expRounds,currentRound,rounds,lastProgressAt,lastScanActivityAt,exactCandidate,workCompletedAt,
-    completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,totalRemaining,reopenedByScan:reopened};
-}
-
-const BUILD_VERSION='2026-12-13-fresh-snapshot-v1';
+const BUILD_VERSION='2027-01-02-round-tracking-v1';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();

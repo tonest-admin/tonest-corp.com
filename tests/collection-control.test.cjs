@@ -7,8 +7,10 @@ const root=path.resolve(__dirname,'..');
 const code=fs.readFileSync(path.join(root,'workers/meta-collector/entry.js'),'utf8');
 function backend(){
  const c={Request,Response,Headers,URL,URLSearchParams,TextEncoder,TextDecoder,AbortSignal,crypto:require('node:crypto').webcrypto,btoa,atob,console:{log(){},error(){}},fetch:async()=>new Response('[]'),setTimeout,clearTimeout};
+ Object.assign(c,require('../workers/meta-collector/rounds.mjs'),require('../workers/meta-collector/tracks.mjs'));
+ c.kstIsoAt=c.kstIso;
  vm.createContext(c);
- vm.runInContext(code.replace('export default {','globalThis.moduleDefault = {')+'\nglobalThis.T={BUILD_VERSION,expectedRounds,advanceProgress,activeTargets,campIndex,resolveSourceCamp,sourceCampCode,fetchMyVendor,fetchMetaByCodeChunks,ensureBatches,processBatch,runCollector,worker,metaPost,loadSchedule,storeFreshRows,keepMetaSessionAlive,heartbeatCampCodes,heartbeatIsAuthFailure};',c);
+ vm.runInContext(code.replace(/^import .+;$/gm,'').replace('export default {','globalThis.moduleDefault = {')+'\nglobalThis.T={BUILD_VERSION,expectedRounds,advanceProgress,activeTargets,campIndex,resolveSourceCamp,sourceCampCode,fetchMyVendor,fetchMetaByCodeChunks,ensureBatches,processBatch,runCollector,worker,metaPost,loadSchedule,storeFreshRows,keepMetaSessionAlive:globalThis.keepMetaSessionAlive,heartbeatCampCodes:globalThis.heartbeatCampCodes,heartbeatIsAuthFailure:globalThis.heartbeatIsAuthFailure};',c);
  c.override=(name,value)=>{c.__replacement=value;vm.runInContext(name+'=globalThis.__replacement',c)};
  return c;
 }
@@ -17,7 +19,7 @@ const camps=[['광주1','CL04'],['광주2','CL14'],['군포1','SG33'],['대구1'
 const master=camps.map(([camp,code])=>({camp,code,mb_camp:'본캠프'}));
 const sample=(camp,code,n)=>({campInfo:{campCode:code,campName:camp},workerInfo:{coupangId:'driver'+n,workerName:'기사'+n,workSubRoutes:['126A01']},deliverySummary:{assignedCount:1,scannedCount:4,completedCount:5,impossibleCount:0,pddMissCount:0},freshbagSummary:{assignedCount:1,collectedCount:0}});
 const batch=(wave='WAVE1')=>({id:'b',camp_code:'__ALL__',camp_name:'투네스트 전체',meta_camp_codes:camps.map(x=>x[1]),wave,schedule_date:'2026-10-09',meta_work_date:'2026-10-10',expected_rounds:wave==='WAVE1'?3:2,status:'collecting'});
-test('source version and exact Chunwoo aggregate architecture',()=>{const t=backend().T;assert.match(t.BUILD_VERSION,/all-batch-v6/);assert.equal(t.expectedRounds({wave:'WAVE1'}),3);assert.equal(t.expectedRounds({wave:'WAVE2'}),2)});
+test('deployed collector version and expected rounds agree with the deployment check',()=>{const t=backend().T;assert.ok(fs.readFileSync(path.join(root,'.github/workflows/test-realtime.yml'),'utf8').includes("expected='"+t.BUILD_VERSION+"'"));assert.equal(t.expectedRounds({wave:'WAVE1'}),3);assert.equal(t.expectedRounds({wave:'WAVE2'}),2)});
 test('nested source camp aliases resolve to nine camp names',()=>{const c=backend(),i=c.T.campIndex(master);for(const [name,code] of camps){const r=c.T.resolveSourceCamp({workerInfo:{workSubRoutes:['126A01']},campInfo:{campCode:code}},i,true);assert.equal(r.name,name);assert.equal(r.code,code)}});
 test('a mobile camp code alias resolves to its parent camp',()=>{const c=backend(),i=c.T.campIndex([{camp:'동탄1',code:'SG34'},{camp:'동탄1',code:'MC12'}]);const x=c.T.resolveSourceCamp({campInfo:{campCode:'MC12'}},i,true);assert.equal(x.name,'동탄1')});
 test('absent camp code is visible as unmapped, not invented as __ALL__',()=>{const c=backend();const r=c.T.resolveSourceCamp({workerInfo:{coupangId:'x'}},c.T.campIndex(master),true);assert.equal(r.code,'META_UNMAPPED')});
@@ -47,18 +49,19 @@ test('multi-camp night collection saves nine real-camp driver rows in one upsert
  c.override('fetchMetaByCodeChunks',async(cookies,url,codes)=>{assert.equal(codes.length,9);return {success:true,body:{data:{content:readings}}}});
  c.override('sb',async(e,p,init={})=>{
    calls.push({p,method:init.method||'GET',body:init.body?JSON.parse(init.body):null});
+   if(p.startsWith('tonest_route_info?'))return camps.map(([camp])=>({camp,route_code:'126A01'}));
    if(p.startsWith('meta_realtime_current?select=meta_worker_key'))return readings.map((r,i)=>({meta_worker_key:'camp:'+camps[i][1]+'|coupang:driver'+i,driver_name:'기사'+i,work_completed_at:null}));
    return [];
  });
- const res=await c.T.processBatch(env,new Map(),batch(),[]);
- const write=calls.find(x=>x.p.startsWith('meta_realtime_current?on_conflict')&&x.method==='POST');
- assert(write);assert.equal(write.body.length,9);
- assert.equal(new Set(write.body.map(r=>r.camp_name)).size,9);assert(write.body.every(r=>r.current_round===1&&r.expected_rounds===3));
- assert(write.body.every(r=>r.camp_code!=='__ALL__'));
- assert(write.body.every(r=>r.meta_worker_key.startsWith('camp:')));
- assert(write.body.every(r=>r.extra_routes.length===0));
+ const res=await c.T.processBatch(env,new Map(),batch(),[],'lease');
+ const write=calls.find(x=>x.p==='rpc/tn_commit_realtime_snapshot'&&x.method==='POST');
+ assert(write);assert.equal(write.body.p_token,'lease');assert.equal(write.body.p_fresh,null);assert.equal(write.body.p_rows.length,9);
+ assert.equal(new Set(write.body.p_rows.map(r=>r.camp_name)).size,9);assert(write.body.p_rows.every(r=>r.current_round===1&&r.expected_rounds===3));
+ assert(write.body.p_rows.every(r=>r.camp_code!=='__ALL__'));
+ assert(write.body.p_rows.every(r=>r.meta_worker_key.startsWith('camp:')));
+ assert(write.body.p_rows.every(r=>r.extra_routes.length===0));
  assert.equal(res.resolved_camps,9);assert.equal(res.unmapped_workers,0);
- assert.equal(calls.filter(x=>x.p.startsWith('meta_realtime_current?on_conflict')).length,1);
+ assert.equal(calls.filter(x=>x.p==='rpc/tn_commit_realtime_snapshot').length,1);
  assert(calls.length<50);
 });
 test('day fresh status maps across nine camps with bounded requests',async()=>{
@@ -66,10 +69,15 @@ test('day fresh status maps across nine camps with bounded requests',async()=>{
  const rows=camps.map(([name,code],i)=>sample(name,code,i));
  c.override('fetchMetaByCodeChunks',async()=>({success:true,body:{data:{content:rows}}}));
  c.override('sb',async(e,p,init={})=>{calls.push({p,method:init.method||'GET',body:init.body?JSON.parse(init.body):null});return []});
- const res=await c.T.processBatch(env,new Map(),batch('WAVE2'),[]);
- const fresh=calls.find(x=>x.p.startsWith('meta_realtime_fresh_current?on_conflict'));
- assert(fresh);assert.equal(fresh.body.length,9);assert.equal(new Set(fresh.body.map(r=>r.camp_name)).size,9);
- assert.equal(calls.filter(x=>x.p.startsWith('meta_realtime_fresh_current?batch_id=eq.')&&x.method==='DELETE').length,1);
+ const res=await c.T.processBatch(env,new Map(),batch('WAVE2'),[],'lease');
+ const commits=calls.filter(x=>x.p==='rpc/tn_commit_realtime_snapshot'&&x.method==='POST');
+ assert.equal(commits.length,1);
+ const {p_rows,p_fresh,p_token}=commits[0].body;
+ assert.equal(p_token,'lease');assert.equal(p_rows.length,9);assert.equal(p_fresh.length,9);
+ assert(p_rows.every(r=>r.current_round===1&&r.expected_rounds===2));
+ assert.equal(new Set(p_fresh.map(r=>r.camp_name)).size,9);
+ assert.deepEqual(p_fresh.map(r=>r.meta_worker_key),p_rows.map(r=>r.meta_worker_key));
+ assert.equal(calls.filter(x=>x.method==='DELETE').length,0);
  assert.equal(res.resolved_camps,9);assert(calls.length<50);
 });
 test('no admin authentication means collection control is rejected',async()=>{

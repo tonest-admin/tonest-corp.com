@@ -18,7 +18,7 @@ function roundFields(prev, round) {
   };
 }
 export function advanceProgress(prev, d, ret, fb, batch, now) {
-  const expRounds = expectedRounds(batch), night = batch.wave === 'WAVE1';
+  const expRounds = expectedRounds(batch), night = expRounds === 3;
   const pairs = [
     [prev?.delivery_assigned, d.assigned], [prev?.delivery_scanned, d.scanned],
     [prev?.delivery_completed, d.completed], [prev?.delivery_impossible, d.impossible],
@@ -29,67 +29,105 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
   if (!night) pairs.push([prev?.return_pending,ret?.pending], [prev?.return_collected,ret?.collected],
     [prev?.return_uncollected_raw,ret?.rawUn], [prev?.return_absent_raw,ret?.rawAbsent]);
   const changed = !prev || pairs.some(([a,b]) => n(a) !== n(b));
-  // Assignment alone is not a scan, cancellation/PDD is not a delivery.
-  const scanMoved = prev ? n(d.scanned) > n(prev.delivery_scanned)
-    || (n(d.total) > n(prev.delivery_total) && n(d.scanned) > 0)
-    : n(d.scanned) > 0 || n(d.completed) > 0;
-  const deliveryMoved = n(d.completed) > n(prev?.delivery_completed);
-  let currentRound = Math.max(1, Math.min(expRounds, n(prev?.current_round) || 1));
+  // Assigned volume is a plan. Count scans as they enter the scanned pool,
+  // including a net increase while deliveries leave it in the same sample.
+  const completed = n(d.completed), priorDone = n(prev?.delivery_completed);
+  const deliveryMoved = !!prev && completed > priorDone;
+  const scanDelta = n(d.scanned) - n(prev?.delivery_scanned);
+  const scanMoved = scanDelta > 0 ||
+    (deliveryMoved && n(d.scanned) > 0 && scanDelta + completed - priorDone > 0);
   const rounds = {1:roundFields(prev,1),2:roundFields(prev,2),3:roundFields(prev,3)};
-  let lastProgressAt = changed ? now : (prev?.last_progress_at || now);
-  let lastScanActivityAt = scanMoved ? now : (prev?.last_scan_activity_at || null);
-  if (!rounds[1].scan && (n(d.scanned) > 0 || n(d.completed) > 0)) rounds[1].scan = now;
-  // Classify a round change before assigning this poll's first delivery time.
+  let currentRound = Math.max(1, Math.min(expRounds, n(prev?.current_round) || 1));
+  const lastProgressAt = changed ? now : (prev?.last_progress_at || now);
+  const lastScanActivityAt = scanMoved ? now : (prev?.last_scan_activity_at || null);
+  const nowMs = tsMs(now), minute = 60000;
+  const elapsed = since => Math.max(0, (nowMs - tsMs(since)) / minute) || 0;
+  const state = prev?.raw_payload?.round_tracking;
+  const previousRound = rounds[currentRound];
+  const tracking = state?.round === currentRound ? state : {};
+  // Delivery silence is separate from total inactivity. Assignments, return
+  // changes and a rescan must not move the last actual delivery forward.
+  let lastDelivery = tracking.last_delivery_at ||
+    (previousRound.delivery ? (prev.last_progress_at || previousRound.delivery) : null);
+  let rescan = tracking.rescan_at || null;
   let advanced = false;
-  if (rounds[currentRound].completed && scanMoved && currentRound < expRounds) {
-    currentRound += 1; advanced = true;
-    rounds[currentRound].scan ||= now;
-    lastProgressAt = now; lastScanActivityAt = now;
+  // Joining a run already in progress does not reveal its first scan/delivery.
+  if (!prev && completed > 0) lastDelivery = now;
+  if (currentRound === 1 && !rounds[1].scan && scanMoved && priorDone === 0 && (!completed || prev)) {
+    rounds[1].scan = now;
   }
-  if (deliveryMoved) rounds[currentRound].delivery ||= now;
-  const deliveryDone = n(d.total) > 0 && n(d.scanned) === 0;
-  const returnDone = night || n(ret?.pending) === 0;
-  const freshbagDone = n(fb.pending) === 0;
-  const exactDone = deliveryDone && returnDone && freshbagDone;
+  if (prev && lastDelivery && currentRound < expRounds) {
+    if (scanMoved && !rescan) rescan = now;
+    // Remember the start of a scan run that straddles the idle threshold.
+    // If deliveries resume before 30 minutes, discard the tentative boundary.
+    const idle = elapsed(lastDelivery) >= 30;
+    // A jump in deliveries across a collection gap cannot prove silence.
+    if (!previousRound.completed && idle && !deliveryMoved) {
+      previousRound.completed = kstIso(tsMs(lastDelivery) + minute);
+      previousRound.detected = now;
+      previousRound.method = 'idle_30m';
+    }
+    if (previousRound.completed && rescan && (scanMoved || !deliveryMoved)) {
+      currentRound++;
+      advanced = true;
+      rounds[currentRound].scan = rescan;
+      lastDelivery = null;
+      rescan = null;
+    } else if (deliveryMoved) {
+      // Continued deliveries without a new scan belong to the same run.
+      previousRound.completed = previousRound.detected = previousRound.method = null;
+      rescan = null;
+    }
+  }
+  const round = rounds[currentRound];
+  if (deliveryMoved) {
+    if (!lastDelivery) round.delivery ||= now;
+    lastDelivery = now;
+    rescan = null;
+  }
   const deliveryRemaining = n(d.scanned), returnRemaining = night ? 0 : n(ret?.pending);
   const freshbagRemaining = n(fb.pending), totalRemaining = deliveryRemaining+returnRemaining+freshbagRemaining;
-  const idleMinutes = Math.max(0,(tsMs(now)-tsMs(lastProgressAt))/60000) || 0;
-  const invalidOldCompletion = !!prev?.work_completed_at && (currentRound < expRounds || !rounds[currentRound].delivery);
-  const pendingIncreased = n(d.scanned)>n(prev?.delivery_scanned) || n(fb.pending)>n(prev?.freshbag_pending)
-    || (!night && n(ret?.pending)>n(prev?.return_pending));
-  const reopened = !!prev?.work_completed_at && (scanMoved || pendingIncreased || invalidOldCompletion);
-  if (rounds[currentRound].completed && (scanMoved || pendingIncreased) && !advanced) {
-    rounds[currentRound].completed=null; rounds[currentRound].detected=null; rounds[currentRound].method=null;
+  const deliveryDone = n(d.total) > 0 && deliveryRemaining === 0;
+  const returnDone = returnRemaining === 0, freshbagDone = freshbagRemaining === 0;
+  const finalRoundReady = currentRound === expRounds && !!round.delivery;
+  const pendingIncreased = scanDelta > 0 || freshbagRemaining > n(prev?.freshbag_pending)
+    || (!night && returnRemaining > n(prev?.return_pending));
+  const reopened = !!prev?.work_completed_at &&
+    (advanced || !finalRoundReady || scanMoved || pendingIncreased || (!night && changed));
+  if (finalRoundReady && (reopened || pendingIncreased || scanMoved)) {
+    round.completed = round.detected = round.method = null;
   }
-  const roundHasDelivery = !!rounds[currentRound].delivery;
-  const candidate = exactDone && roundHasDelivery && !advanced && !scanMoved && !pendingIncreased;
-  const exactCandidate = candidate ? (prev?.exact_complete_candidate_at || now) : null;
-  const previousPollMs = tsMs(prev?.last_seen_at);
-  const exactConfirmed = candidate && !!prev?.exact_complete_candidate_at
-    && tsMs(prev.exact_complete_candidate_at) >= tsMs(rounds[currentRound].delivery)
-    && Number.isFinite(previousPollMs) && tsMs(now) > previousPollMs;
-  if (currentRound < expRounds && roundHasDelivery && !rounds[currentRound].completed
-      && (exactConfirmed || idleMinutes >= 30)) {
-    rounds[currentRound].completed = exactConfirmed ? prev.exact_complete_candidate_at : kstIso(tsMs(lastProgressAt)+60000);
-    rounds[currentRound].detected = now;
-    rounds[currentRound].method = exactConfirmed ? 'round_exact_2poll' : 'idle_30m';
+
+  const candidate = deliveryDone && returnDone && freshbagDone && !!lastDelivery &&
+    !advanced && !scanMoved && !pendingIncreased && !reopened;
+  const priorCandidate = prev?.exact_complete_candidate_at;
+  const validPrior = !!priorCandidate && tsMs(priorCandidate) >= tsMs(lastDelivery)
+    && tsMs(priorCandidate) <= tsMs(prev.last_seen_at);
+  const exactCandidate = candidate ? (validPrior ? priorCandidate : now) : null;
+  const exactConfirmed = candidate && validPrior && nowMs > tsMs(prev.last_seen_at);
+  if (currentRound < expRounds && exactConfirmed && !round.completed) {
+    round.completed = priorCandidate;
+    round.detected = now;
+    round.method = 'round_exact_2poll';
   }
-  const finalRoundReady = currentRound >= expRounds && roundHasDelivery;
-  const staleTailConfirmed = finalRoundReady && deliveryRemaining<=2 && returnRemaining<=2
-    && freshbagRemaining<=2 && idleMinutes>=30;
+
+  const staleTailConfirmed = finalRoundReady && deliveryRemaining <= 2 && returnRemaining <= 2
+    && freshbagRemaining <= 2 && elapsed(lastProgressAt) >= (night ? 30 : 60);
   let workCompletedAt = reopened ? null : (prev?.work_completed_at || null);
   let completionMethod = reopened ? null : (prev?.completion_method || null);
   let completionDetectedAt = reopened ? null : (prev?.completion_detected_at || null);
   if (!reopened && !workCompletedAt && finalRoundReady && (exactConfirmed || staleTailConfirmed)) {
-    workCompletedAt = exactConfirmed ? prev.exact_complete_candidate_at : kstIso(tsMs(lastProgressAt)+60000);
-    completionMethod = exactConfirmed ? 'exact_2poll' : 'stale_tail_30m'; completionDetectedAt = now;
+    workCompletedAt = exactConfirmed ? priorCandidate : night ? kstIso(tsMs(lastProgressAt)+minute) : lastProgressAt;
+    completionMethod = exactConfirmed ? 'exact_2poll' : night ? 'stale_tail_30m' : 'stale_tail_60m';
+    completionDetectedAt = now;
   }
   if (workCompletedAt) {
-    rounds[currentRound].completed ||= workCompletedAt;
-    rounds[currentRound].detected ||= completionDetectedAt;
-    rounds[currentRound].method ||= completionMethod;
+    round.completed ||= workCompletedAt;
+    round.detected ||= completionDetectedAt;
+    round.method ||= completionMethod;
   }
   return {expRounds,currentRound,rounds,lastProgressAt,lastScanActivityAt,exactCandidate,
+    roundTracking:{round:currentRound,last_delivery_at:lastDelivery,rescan_at:rescan},
     workCompletedAt,completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,
     totalRemaining,reopenedByScan:reopened};
 }
