@@ -424,7 +424,12 @@ async function fetchMetaByCodeChunks(cookies,url,codes,wave,workDate,pddTime=nul
     let completed=false;
     for(let page=0;page<20;page++){
       const payload={...workerPayload(chunk,wave,workDate,pddTime),page};
-      const response=await metaPage(cookies,url,payload);
+      let response=await metaPage(cookies,url,payload);
+      // Retry a malformed success once without appending a partial page.
+      // Never retry a login challenge, permission failure or rate limit.
+      if (!response.success && response.status===200 && !heartbeatIsAuthFailure(response)) {
+        response=await metaPage(cookies,url,payload);
+      }
       if(!response.success)throw metaFailure(response,'META '+url.split('/').at(-1));
       const part=metaContent(response.body);
       rows.push(...part);
@@ -973,7 +978,10 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
   }
   if(!rows.length)throw Error(emptyWarning||'Empty snapshot');
   const reconciled=await sbPost(env,'rpc/tn_commit_realtime_snapshot',{p_batch_id:batch.id,p_token:lockToken,p_seen_at:now,p_rows:rows,p_fresh:batch.wave==='WAVE2'?freshRows:null});
-  // Stateful retention: preserve current until transactional finalization; no minute history writes.
+  // The same RPC commits the private minute samples and the current rows.
+  if (reconciled?.minute_rows != null && reconciled.minute_rows !== rows.length) {
+    throw new Error('META minute sample coverage mismatch');
+  }
 
   const stateRows = await sbGet(env,
     `meta_realtime_current?select=meta_worker_key,driver_pk,coupang_id,driver_name,work_completed_at,completion_method,current_round,round2_delivery_started_at,round3_delivery_started_at,scan_started_at,delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,return_pending,freshbag_pending&batch_id=eq.${batch.id}`
@@ -1566,7 +1574,7 @@ async function recoverMetaSession(env,state) {
 // Worker entry
 // ============================================================================
 
-const BUILD_VERSION='2027-01-02-round-reload-v3';
+const BUILD_VERSION='2027-01-02-minute-v4';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1720,29 +1728,32 @@ async function runCollectorOnce(env,force){
       const session=await keepMetaSessionAlive(env,{state,skipRecent:true});
       return {ok:session.ok,at:nowIso(),due:0,successful:0,results,session};
     }
-    // A single __ALL__ wave can represent nine camps. Never run two waves in
-    // the same free-plan invocation: WAVE1 and WAVE2 alternate while overlapping.
-    for(const batch of due.slice(0,1)){
+    // Both aggregate shifts are due each minute. Reuse the directory and
+    // sequence the META calls so a rotated cookie reaches the next wave.
+    let directory;
+    for(const batch of due){
       const lockToken=crypto.randomUUID();let claimed=false;
       try{
         claimed=await sbPost(env,'rpc/meta_claim_realtime_batch',{p_batch_id:batch.id,p_token:lockToken,p_lease_seconds:240});
         if(!claimed){results.push({wave:batch.wave,skipped:'collector_locked'});continue;}
-        const directory=await loadDriverDirectory(env);
+        directory ??= await loadDriverDirectory(env);
         const value=await processBatch(env,cookies,batch,directory,lockToken);
         results.push(value);successes++;
       }catch(e){
         if(e.code==='COLLECTOR_PAUSED')return {ok:true,paused:true,at:nowIso(),results};
         if(claimed){await sbPatch(env,'meta_realtime_batch?id=eq.'+batch.id,{
           status:'error',last_error:text(e.message).slice(0,500),last_polled_at:nowIso(),
-          next_poll_at:kstIsoAt(Date.now()+120000),updated_at:nowIso()
+          next_poll_at:e.status===429?kstIsoAt(Date.now()+120000):nowIso(),updated_at:nowIso()
         }).catch(()=>{});}
-        if(e.metaAuthRequired)await saveSession(env,cookies,'expired',e.status||401,text(e.message).slice(0,250)).catch(()=>{});
         results.push({wave:batch.wave,error:text(e.message)});
+        // Outer handler records expiry once. An earlier success must not
+        // re-activate an expired cookie or send it to another wave.
+        if(e.metaAuthRequired)throw e;
       }finally{if(claimed)await sbPost(env,'rpc/meta_release_realtime_batch',{p_batch_id:batch.id,p_token:lockToken}).catch(()=>{});}
     }
     if(successes>0)await saveSession(env,cookies,'active',200,null);
     const bad=results.find(r=>r.error);
-    return {ok:!bad,at:nowIso(),successful:successes,due:due.length,deferred:Math.max(0,due.length-1),
+    return {ok:!bad,at:nowIso(),successful:successes,due:due.length,deferred:results.filter(r=>r.skipped).length,
       mode:'CHUNWOO_ALL',ensure:ensured,results,error:bad?.error||undefined};
   }catch(e){
     if(e.metaAuthRequired)await saveSession(env,cookies,'expired',e.status||401,text(e.message).slice(0,250)).catch(()=>{});

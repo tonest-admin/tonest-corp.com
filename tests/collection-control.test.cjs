@@ -241,3 +241,58 @@ test('worker pagination fetches each page exactly once, including full final pag
  assert.equal(result.count,200);
  assert.equal(new Set(result.body.data.content.map(x=>x.id)).size,200);
 });
+
+function overlap() {
+ const c=backend(),events=[];
+ const due=['WAVE1','WAVE2'].map((wave,i)=>({...batch(wave),id:'b'+i}));
+ c.override('sessionState',async()=>({cookie_bundle:'WEB-GATEWAY-SESSION=fake',status:'active'}));
+ c.override('ensureBatches',async()=>[]);
+ c.override('dueBatches',async()=>due);
+ c.override('loadDriverDirectory',async()=>{events.push('directory');return []});
+ c.override('saveSession',async(_e,_cookies,status)=>events.push('session:'+status));
+ c.override('sb',async(_e,p,init)=>{
+  const body=JSON.parse(init.body);
+  if(p.startsWith('rpc/')){events.push(p+':'+body.p_batch_id);return true}
+  events.push('update:'+body.status);return [];
+ });
+ return {c,events};
+}
+test('one tick collects both overlapping shifts with separate leases and one session save',async()=>{
+ const {c,events}=overlap(),tokens=new Set();
+ c.override('processBatch',async(_e,cookies,b,_d,lease)=>{
+   events.push(b.wave);tokens.add(lease);
+   if(b.wave==='WAVE1')cookies.testRotation=true;
+   else assert.equal(cookies.testRotation,true);
+   return {wave:b.wave};
+ });
+ const r=await c.T.runCollector(env);
+ assert.equal(r.successful,2);assert.equal(r.deferred,0);assert.equal(tokens.size,2);
+ assert.deepEqual(events.filter(e=>e.startsWith('WAVE')),['WAVE1','WAVE2']);
+ assert.equal(events.filter(e=>e==='directory').length,1);
+ assert.deepEqual(events.filter(e=>e.startsWith('session:')),['session:active']);
+ for(const id of ['b0','b1'])for(const op of ['claim','release'])
+   assert(events.includes('rpc/meta_'+op+'_realtime_batch:'+id));
+});
+test('one non-auth error does not starve the other shift, but an expired session stops both',async()=>{
+ for(const expired of [false,true]){
+  const {c,events}=overlap();
+  c.override('processBatch',async(_e,_cookies,b)=>{
+   if(b.wave==='WAVE1')throw Object.assign(new Error('transient'),{status:expired?401:503,metaAuthRequired:expired});
+   events.push('day');return {wave:b.wave};
+  });
+  const r=await c.T.runCollector(env);
+  assert.equal(r.ok,false);
+  assert.equal(events.includes('day'),!expired);
+  assert(events.includes('rpc/meta_release_realtime_batch:b0'));
+  assert.deepEqual(events.filter(e=>e.startsWith('session:')),[expired?'session:expired':'session:active']);
+ }
+});
+test('one invalid 200 retries only its own page once, no fabricated rows',async()=>{
+ const c=backend();let calls=0;
+ c.override('metaPage',async()=>++calls===1?{status:200,success:false,raw:'{}'}:{status:200,success:true,body:{content:[{x:1}]}});
+ const r=await c.T.fetchMetaByCodeChunks(new Map(),'https://test.test/workers',['X'],'WAVE2','2027-01-02');
+ assert.equal(calls,2);assert.equal(r.count,1);
+ calls=0;c.override('metaPage',async()=>{calls++;return {status:200,success:false,raw:'{}'}});
+ await assert.rejects(c.T.fetchMetaByCodeChunks(new Map(),'https://test.test/workers',['X'],'WAVE2','2027-01-02'));
+ assert.equal(calls,2);
+});
