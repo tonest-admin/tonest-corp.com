@@ -42,7 +42,7 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
   const lastScanActivityAt = scanMoved ? now : (prev?.last_scan_activity_at || null);
   const nowMs = tsMs(now), minute = 60000;
   const elapsed = since => Math.max(0, (nowMs - tsMs(since)) / minute) || 0;
-  const state = prev?.raw_payload?.round_tracking;
+  const state = prev?.round_tracking ?? prev?.raw_payload?.round_tracking;
   const previousRound = rounds[currentRound];
   const tracking = state?.round === currentRound ? state : {};
   // Delivery silence is separate from total inactivity. Assignments, return

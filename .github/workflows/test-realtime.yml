@@ -4,6 +4,8 @@ on:
     branches: [main]
     paths:
       - 'workers/meta-collector/**'
+      - 'tests/collection-control.test.cjs'
+      - 'tests/realtime-dedupe.test.cjs'
       - 'tests/realtime-fresh-snapshot.test.mjs'
       - 'tests/realtime.test.mjs'
       - 'tests/realtime-round-tracking.test.mjs'
@@ -26,7 +28,7 @@ jobs:
       - name: Syntax check deployed backend
         run: |
           node --check workers/meta-collector/entry.js
-          node --test tests/realtime-retention.test.mjs tests/realtime-fresh-snapshot.test.mjs tests/realtime.test.mjs tests/realtime-round-tracking.test.mjs
+          node --test tests/collection-control.test.cjs tests/realtime-dedupe.test.cjs tests/realtime-retention.test.mjs tests/realtime-fresh-snapshot.test.mjs tests/realtime.test.mjs tests/realtime-round-tracking.test.mjs
       - name: Deploy META worker with existing secrets
         uses: cloudflare/wrangler-action@v3
         with:
@@ -40,7 +42,7 @@ jobs:
           python - <<'PYVERIFY'
           import json, urllib.request, time
           url='https://meta-direct-poc.tonest-admin.workers.dev/health'
-          expected='2027-01-02-round-tracking-v1'
+          expected='2027-01-02-retention-session-v2'
           for attempt in range(5):
               try:
                   with urllib.request.urlopen(url, timeout=20) as response:

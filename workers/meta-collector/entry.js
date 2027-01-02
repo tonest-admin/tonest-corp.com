@@ -402,7 +402,7 @@ async function metaGet(cookies,url) {
     'x-coupang-accept-language':'ko-KR','x-requested-with':'XMLHttpRequest',cookie:cookieHeader(cookies,url)}});
   absorbSetCookies(cookies,response,url);
   const raw=await response.text();let body=null;try{body=JSON.parse(raw);}catch{}
-  if([301,302,303,307,308,401,403].includes(response.status)||!/json/i.test(response.headers.get('content-type')||'')&&body==null){
+  if(heartbeatIsAuthFailure({status:response.status,raw})){
     throw Object.assign(new Error('META_AUTH_EXPIRED or response not JSON /v1/my-vendor HTTP '+response.status),{metaAuthRequired:true,status:response.status});
   }
   if(response.status!==200)throw Object.assign(new Error('META my-vendor '+response.status+': '+raw.slice(0,250)),{status:response.status});
@@ -424,11 +424,12 @@ async function fetchMetaByCodeChunks(cookies,url,codes,wave,workDate,pddTime=nul
     let completed=false;
     for(let page=0;page<20;page++){
       const payload={...workerPayload(chunk,wave,workDate,pddTime),page};
-      const response=await metaPost(cookies,url,payload);
+      const response=await metaPage(cookies,url,payload);
       if(!response.success)throw metaFailure(response,'META '+url.split('/').at(-1));
       const part=metaContent(response.body);
       rows.push(...part);
-      if(part.length<payload.size){completed=true;break;}
+      const info=response.body?.data?.data||response.body?.data||response.body;
+      if(info?.last===true || (Number.isFinite(info?.totalPages)&&page+1>=info.totalPages) || part.length<payload.size){completed=true;break;}
     }
     if(!completed)throw new Error('META_PAGINATION_INCOMPLETE: more than 20 pages; preserving previous workers');
   }
@@ -453,7 +454,7 @@ async function sessionState(env) {
   return rows?.[0] || null;
 }
 
-async function saveSession(env, cookies, status = "active", http = 200, error = null) {
+async function saveSession(env, cookies, status = "active", http = 200, error = null, expectedUpdate = null) {
   const current = new Date().toISOString();
   const patch = {status,last_http_status:http,last_error:error,updated_at:current};
   if (status === 'active' && !error) {
@@ -466,7 +467,8 @@ async function saveSession(env, cookies, status = "active", http = 200, error = 
   // different Cron execution or a freshly completed user login.
   let query = 'meta_backend_state?id=eq.1';
   if (Object.hasOwn(cookies || {}, 'originalBundle')) {
-    query += '&cookie_bundle=eq.' + encodeURIComponent(cookies.originalBundle);
+    if (expectedUpdate) query += '&updated_at=eq.' + encodeURIComponent(expectedUpdate);
+    else query += '&cookie_bundle=eq.' + encodeURIComponent(cookies.originalBundle);
     if (cookies.generation != null) query += '&session_generation=eq.' + encodeURIComponent(cookies.generation);
   }
   const rows = await sbPatch(env,query,patch);
@@ -742,6 +744,18 @@ function alignFreshSnapshot(rows, freshRows, ambiguousKeys = new Set()) {
 }
 
 // Match anonymous records only after resolving scheduled and stable IDs.
+// Project the small continuity state instead of loading the entire previous
+// META response and unrelated display metrics on every poll.
+const PREVIOUS_COLUMNS = [
+  'batch_id,schedule_date,meta_work_date,wave,camp_code,driver_pk,coupang_id,driver_name,meta_worker_key,actual_routes',
+  'first_seen_at,last_seen_at,scan_started_at,delivery_started_at,delivery_completed_at',
+  'delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,delivery_total',
+  'freshbag_pending,freshbag_collected,freshbag_uncollected,return_pending,return_collected,return_uncollected_raw,return_absent_raw',
+  'fresh_delivery_assigned,fresh_delivery_scanned,fresh_delivery_completed,fresh_delivery_impossible,fresh_delivery_pdd_miss,fresh_delivery_total,fresh_delivery_complete_rate',
+  'current_round,last_progress_at,last_scan_activity_at,exact_complete_candidate_at,work_completed_at,completion_method,completion_detected_at',
+  ...[1,2,3].flatMap(round=>['scan_started_at','delivery_started_at','completed_at','completion_detected_at','completion_method'].map(field=>'round'+round+'_'+field)),
+  'round_tracking:raw_payload->round_tracking'
+].join(',');
 async function processBatch(env, cookies, batch, directory, lockToken) {
   await assertCollecting(env);
   const aggregate=batch.camp_code==='__ALL__';
@@ -762,7 +776,7 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
   }
 
   const [schedule,contracts]=await Promise.all([loadSchedule(env,batch.schedule_date,batch.wave,aggregate?null:batch.camp_name),loadContractedRoutes(env,batch.wave).catch(()=>null)]);
-  const prevRows = await sbGet(env, `meta_realtime_current?select=*&batch_id=eq.${batch.id}`) || [];
+  const prevRows = await sbGet(env, `meta_realtime_current?select=${PREVIOUS_COLUMNS}&batch_id=eq.${batch.id}`) || [];
   const prevMap = new Map(prevRows.map(r => [rowIdentity(r), r]));
   const byKey = new Map();
   const now = nowIso();
@@ -970,7 +984,7 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
     : stateRows;
 
   const activeRows=stateRows.filter(r=>r.scan_started_at||r.work_completed_at||['delivery_assigned','delivery_scanned','delivery_completed','delivery_impossible','delivery_pdd_miss','return_pending','freshbag_pending'].some(k=>Number(r[k]||0)>0));
-  const complete = !Number(reconciled?.unresolved_identity_count||0) && rows.length>0 && activeRows.length>0 && matched.length>0
+  const complete = reconciled?.unresolved_identity_count === 0 && rows.length>0 && activeRows.length>0 && matched.length>0
     && (expected.length===0 || matched.length===expected.length)
     && activeRows.every(r=>!!r.work_completed_at&&Number(r.current_round)>=expRounds&&!!r[expRounds===3?'round3_delivery_started_at':'round2_delivery_started_at'])
     && (expected.length===0||matched.every(r=>!!r.work_completed_at));
@@ -1034,22 +1048,60 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
   };
 }
 
-async function heartbeat(env, cookies) {
-  const codes = await verificationCampCodes(env);
-  if (!codes.length) return { ok: false, skipped: "no_verification_camp_code" };
-  const kp = kstParts();
-  const response = await metaPost(cookies, META_CAMP_URL, workerPayload(codes, "WAVE2", kp.date));
-  await saveSession(
-    env,
-    cookies,
-    response.success ? "active" : (response.status===401 || response.status===403 ? "expired" : "error"),
-    response.status,
-    response.success ? null : `heartbeat ${response.status}: ${response.raw.slice(0, 200)}`
-  );
-  return { ok: response.success, status: response.status };
+// The scheduled OAuth renewal and the idle session probe use the same
+// pause, rotation and concurrency checks. Never POST a second MFA challenge.
+function heartbeatIsAuthFailure({status,raw=''}) {
+  if ([301,302,303,307,308,401,403].includes(status)) return true;
+  if (status !== 200) return false;
+  const page = String(raw).slice(0,32000);
+  return /<(?:!doctype\s+html|html|form)\b/i.test(page)
+    && /keycloak\s+login|kc-form-login|login-actions\/|name=["']password["']/i.test(page);
 }
 
+async function heartbeatCampCodes(env,cookies) {
+  const batches = await sbGet(env,'meta_realtime_batch?select=meta_camp_codes&camp_code=eq.__ALL__&status=in.(collecting,overdue,completion_candidate,error)&order=last_successful_snapshot_at.desc.nullslast&limit=1');
+  const active = uniq(batches?.[0]?.meta_camp_codes || []);
+  return (active.length ? active : (await fetchMyVendor(cookies)).contractedCampCodes).slice(0,20);
+}
 
+async function keepMetaSessionAlive(env,{state,skipRecent=false,renew=false}={}) {
+  state ??= await sessionState(env);
+  if (state?.collector_paused) return {ok:true,skipped:'collector_paused'};
+  if (!state?.cookie_bundle && !state?.cookie_jar?.length) return {ok:false,stage:'session-missing'};
+  if (state.status==='expired') return renew ? recoverMetaSession(env,state) : {ok:false,expired:true};
+  if (renew) {
+    // An active collection is not an OAuth renewal. Keep its separate 20min cadence.
+    const result = await refreshOAuthSession(env,state,false);
+    if ((result.ok && !result.skipped) || result.mfaRequired) return result;
+    if (!result.ok) {
+      state = await sessionState(env);
+      if (state?.collector_paused) return {ok:true,skipped:'collector_paused'};
+      if (!state?.cookie_bundle && !state?.cookie_jar?.length) return {ok:false,stage:'session-missing'};
+      if (state.status==='expired') return recoverMetaSession(env,state);
+    }
+  }
+  if (skipRecent && Date.now()-Date.parse(state.last_success_at) < 4*60000)
+    return {ok:true,skipped:'recent_poll_refreshed_session'};
+
+  const cookies = cookiesFromState(state);
+  let codes=[], response;
+  try {
+    codes = await heartbeatCampCodes(env,cookies);
+    if (!codes.length) return {ok:false,skipped:'no_verification_camp_code'};
+    // A single page is enough to verify the session. Never collect from it.
+    response = await metaPage(cookies,META_CAMP_URL,workerPayload(codes,'WAVE2',kstParts().date));
+  } catch (err) {
+    response = {success:false,status:err.status || 0,metaAuthRequired:err.metaAuthRequired};
+  }
+  const ok = response.success === true;
+  const expired = !ok && (response.metaAuthRequired===true || heartbeatIsAuthFailure(response));
+  // Keep the last working cookies and last_success_at on network/server failures.
+  const next = ok ? 'active' : expired ? 'expired' : state.status;
+  const saved = await saveSession(env,cookies,next,response.status || null,
+    ok ? null : 'META heartbeat HTTP '+(response.status || 'unavailable'),state.updated_at);
+  if (!saved) return {ok:true,skipped:'concurrent_session_refresh',sessionSaved:false};
+  return {ok,expired,status:response.status,sessionSaved:ok,codesProbed:codes.length};
+}
 
 // ============================================================================
 // Keycloak + SMS MFA login
@@ -1510,25 +1562,11 @@ async function recoverMetaSession(env,state) {
     return {ok:true,stage:'fresh-credential-renew',saved};
   } catch(e){return {ok:false,stage:'credential-recover-error',error:String(e?.message||e).slice(0,180)};}
 }
-async function maintainMetaSession(env) {
-  const state=await sessionState(env);
-  if(!state?.cookie_bundle&&!state?.cookie_jar)return {ok:false,stage:'session-missing'};
-  if(state.status==='expired') return await recoverMetaSession(env,state);
-  const renewed=await refreshOAuthSession(env,state,false);
-  if(renewed.ok&&!renewed.skipped)return renewed;
-  if(renewed.mfaRequired)return renewed;
-  // If renewal failed because OAuth is transiently unavailable, keep known
-  // working cookies, and avoid erasing the session on a single temporary error.
-  const latest=await sessionState(env);
-  if(latest?.status==='expired')return await recoverMetaSession(env,latest);
-  return {ok:true,stage:renewed.skipped||'deferred-oauth-renewal'};
-}
-
 // ============================================================================
 // Worker entry
 // ============================================================================
 
-const BUILD_VERSION='2027-01-02-round-tracking-v1';
+const BUILD_VERSION='2027-01-02-retention-session-v2';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1652,7 +1690,7 @@ async function ensureBatches(env,cookies,directory){
 
 function metaFailure(response,stage='query'){
   const error=new Error(`META ${response.status}: ${stage} failed`);
-  error.status=response.status;error.metaAuthRequired=[401,403,302,303].includes(response.status);return error;
+  error.status=response.status;error.metaAuthRequired=heartbeatIsAuthFailure(response);return error;
 }
 class CollectorPaused extends Error {constructor(){super('COLLECTOR_PAUSED');this.code='COLLECTOR_PAUSED';}}
 async function assertCollecting(env){
@@ -1678,6 +1716,10 @@ async function runCollectorOnce(env,force){
   try{
     ensured=await ensureBatches(env,cookies,[]);
     const due=await dueBatches(env,force);
+    if(!due.length && !force) {
+      const session=await keepMetaSessionAlive(env,{state,skipRecent:true});
+      return {ok:session.ok,at:nowIso(),due:0,successful:0,results,session};
+    }
     // A single __ALL__ wave can represent nine camps. Never run two waves in
     // the same free-plan invocation: WAVE1 and WAVE2 alternate while overlapping.
     for(const batch of due.slice(0,1)){
@@ -1834,9 +1876,7 @@ const worker={
         } catch(e){console.error('TONEST HISTORY PRUNE',e.message);}
         try {await sbPost(env,'rpc/tn_archive_realtime_residuals',{p_limit:5000});}catch(e){console.error('TONEST RESIDUAL ARCHIVE',e.message);}
         try {await sbPost(env,'rpc/tn_archive_legacy_final_duplicates',{p_limit:500});}catch(e){console.error('TONEST LEGACY EVIDENCE',e.message);}
-        const state=await sessionState(env);
-        if(!state?.cookie_bundle&&!state?.cookie_jar)return;
-        const result=await maintainMetaSession(env);
+        const result=await keepMetaSessionAlive(env,{renew:true,skipRecent:true});
         if(!result.ok)console.error('TONEST SESSION MAINTENANCE',JSON.stringify(result));
       })().catch(e=>console.error('TONEST SESSION HEARTBEAT',e.message)));
     }else{

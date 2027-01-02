@@ -10,7 +10,7 @@ function backend(){
  Object.assign(c,require('../workers/meta-collector/rounds.mjs'),require('../workers/meta-collector/tracks.mjs'));
  c.kstIsoAt=c.kstIso;
  vm.createContext(c);
- vm.runInContext(code.replace(/^import .+;$/gm,'').replace('export default {','globalThis.moduleDefault = {')+'\nglobalThis.T={BUILD_VERSION,expectedRounds,advanceProgress,activeTargets,campIndex,resolveSourceCamp,sourceCampCode,fetchMyVendor,fetchMetaByCodeChunks,ensureBatches,processBatch,runCollector,worker,metaPost,loadSchedule,storeFreshRows,keepMetaSessionAlive:globalThis.keepMetaSessionAlive,heartbeatCampCodes:globalThis.heartbeatCampCodes,heartbeatIsAuthFailure:globalThis.heartbeatIsAuthFailure};',c);
+ vm.runInContext(code.replace(/^import .+;$/gm,'').replace('export default {','globalThis.moduleDefault = {')+'\nglobalThis.T={BUILD_VERSION,expectedRounds,advanceProgress,activeTargets,campIndex,resolveSourceCamp,sourceCampCode,fetchMyVendor,fetchMetaByCodeChunks,ensureBatches,processBatch,runCollector,worker,metaPost,loadSchedule,storeFreshRows,keepMetaSessionAlive,heartbeatCampCodes,heartbeatIsAuthFailure};',c);
  c.override=(name,value)=>{c.__replacement=value;vm.runInContext(name+'=globalThis.__replacement',c)};
  return c;
 }
@@ -109,7 +109,10 @@ test('idle META heartbeat persists rotated cookies before they expire',async()=>
  });
  c.override('metaPage',async(cookies,url,payload)=>{
    assert.match(url,/camps\/work-status\/search/);assert.deepEqual([...payload.campCodes],['CL04','CL01A','SG34']);
-   cookies.set('WEB-GATEWAY-SESSION','rotated');cookies.set('SESSION_EXPIRATION_TIME','newtime');
+   const rotated=new Response(null);
+   rotated.headers.append('set-cookie','WEB-GATEWAY-SESSION=rotated; Path=/; Secure');
+   rotated.headers.append('set-cookie','SESSION_EXPIRATION_TIME=newtime; Path=/; Secure');
+   cookies.absorb(rotated,url);
    return {success:true,status:200,raw:'{"message":"SUCCESS"}',body:{message:'SUCCESS',data:{content:[]}}};
  });
  const result=await c.T.keepMetaSessionAlive(env);
@@ -117,6 +120,7 @@ test('idle META heartbeat persists rotated cookies before they expire',async()=>
  const row=calls.find(x=>x.method==='PATCH');assert(row);
  assert.match(row.p,/updated_at=eq\./);assert.match(row.body.cookie_bundle,/WEB-GATEWAY-SESSION=rotated/);
  assert.match(row.body.cookie_bundle,/SESSION_EXPIRATION_TIME=newtime/);
+ assert.equal(row.body.cookie_jar.find(c=>c.name==='WEB-GATEWAY-SESSION').value,'rotated');
  assert.equal(row.body.status,'active');assert.equal(row.body.last_error,null);assert(row.body.last_success_at);
 });
 
@@ -203,4 +207,37 @@ test('heartbeat update never overwrites a newer concurrent session',async()=>{
  const result=await c.T.keepMetaSessionAlive(env,{state:{cookie_bundle:'session=old',status:'active',updated_at:'2026-10-10T00:00:00Z'}});
  assert.equal(result.ok,true);assert.equal(result.skipped,'concurrent_session_refresh');
  assert.equal(updates.length,1);assert.match(updates[0],/updated_at=eq/);
+});
+
+test('an active recent poll does not suppress scheduled OAuth renewal or trigger an extra probe',async()=>{
+ const c=backend(),events=[];
+ const state={cookie_bundle:'session=fake',last_success_at:new Date().toISOString(),status:'active'};
+ c.override('refreshOAuthSession',async()=>{events.push('renew');return {ok:true,stage:'silent-oauth-renew'}});
+ c.override('metaPage',async()=>{events.push('probe');throw Error('unexpected probe')});
+ assert.equal((await c.T.keepMetaSessionAlive(env,{state,renew:true,skipRecent:true})).stage,'silent-oauth-renew');
+ const paused=await c.T.keepMetaSessionAlive(env,{state:{...state,collector_paused:true},renew:true});
+ assert.equal(paused.skipped,'collector_paused');
+ assert.deepEqual(events,['renew']);
+});
+
+test('a 200 interstitial is not a login, and a real login page is not a valid snapshot',async()=>{
+ const c=backend();
+ assert.equal(c.T.heartbeatIsAuthFailure({status:200,raw:'<html>temporary maintenance</html>'}),false);
+ assert.equal(c.T.heartbeatIsAuthFailure({status:503,raw:'<html>Keycloak login</html>'}),false);
+ c.override('metaPage',async()=>({status:200,success:false,raw:'<html><form id="kc-form-login"></form></html>'}));
+ await assert.rejects(c.T.fetchMetaByCodeChunks(new Map(),'https://test.test/workers',['X'],'WAVE2','2027-01-02'),
+   err=>err.metaAuthRequired===true&&err.status===200);
+});
+
+test('worker pagination fetches each page exactly once, including full final pages',async()=>{
+ const c=backend(),pages=[];
+ c.override('metaPage',async(_cookies,_url,payload)=>{
+  const page=payload.page;
+  pages.push(page);
+  return {success:true,status:200,body:{data:{last:page===1,totalPages:2,content:Array.from({length:100},(_,i)=>({id:100*page+i}))}}};
+ });
+ const result=await c.T.fetchMetaByCodeChunks(new Map(),'https://test.test/workers',['X'],'WAVE2','2027-01-02');
+ assert.deepEqual(pages,[0,1]);
+ assert.equal(result.count,200);
+ assert.equal(new Set(result.body.data.content.map(x=>x.id)).size,200);
 });

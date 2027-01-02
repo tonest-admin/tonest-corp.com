@@ -59,7 +59,7 @@ test('reject identical ambiguous sets, stale rows, identified drivers, resets an
 // Exercise the actual scheduled collector through its snapshot RPC, with
 // external I/O stubbed. JSON round-trip every sample just like PostgREST.
 const worker=readFileSync(new URL('../workers/meta-collector/entry.js',import.meta.url),'utf8');
-function collector(wave='WAVE2') {
+function collector(wave='WAVE2', control={}) {
   const b={...batch,wave,expected_rounds:2,meta_work_date:wave==='WAVE1'?next:day,last_successful_snapshot_at:null};
   let rows=[], sample=[], at, patch;
   const context={expectedRounds,advanceProgress,tsMs,kstIsoAt,matchAnonymousTracks,crypto:webcrypto,
@@ -70,14 +70,27 @@ function collector(wave='WAVE2') {
     loadContractedRoutes:async()=>[],loadSchedule:async()=>[],
     fetchMetaByCodeChunks:async(...args)=>({success:true,body:{content:args[5]?[]:sample}}),
     sb:async(_env,path,req={})=>{
-      if(path.startsWith('meta_realtime_current?'))return rows;
+      if(path.startsWith('meta_realtime_current?')){
+        const cols=new URLSearchParams(path.split('?')[1]).get('select').split(',');
+        assert(!cols.includes('*')&&!cols.includes('raw_payload'));
+        if(cols.includes('batch_id'))assert(cols.includes('round_tracking:raw_payload->round_tracking'));
+        return rows.map(row=>Object.fromEntries(cols.map(k=>k==='round_tracking:raw_payload->round_tracking'
+          ? ['round_tracking',row.raw_payload.round_tracking] : [k,row[k]])));
+      }
       const value=JSON.parse(req.body);
-      if(path.startsWith('meta_realtime_batch?')){patch=value;return [];}
+      if(path.startsWith('meta_realtime_batch?')){patch=value;Object.assign(b,value);return [];}
+      if(path==='rpc/meta_finalize_realtime_batch'){
+        assert.equal(value.p_batch_id,'b');
+        assert.equal(b.status,'completion_candidate');
+        assert(b.stable_complete_poll_count>=2);
+        control.finalized=at;
+        return {ok:true};
+      }
       assert.equal(path,'rpc/tn_commit_realtime_snapshot');
       assert.equal(value.p_token,'lease');
       rows=value.p_rows;
       b.last_successful_snapshot_at=value.p_seen_at;
-      return {unresolved_identity_count:0};
+      return 'unresolved' in control ? {unresolved_identity_count:control.unresolved} : {unresolved_identity_count:0};
     }
   });
   return async(clock,observations)=>{
@@ -219,4 +232,54 @@ test('night: a new scan after a stop advances once, with delivery recorded on th
   assert.equal(third.current_round,3);
   assert.equal(third.completion_method,'stale_tail_30m');
   assert.equal(third.work_completed_at,time('00:02',next));
+});
+
+test('resolved evidence enables automatic day finalization only after two stable polls and grace',async()=>{
+  const control={unresolved:1058};
+  const collect=collector('WAVE2',control);
+  const poll=(at,s,d)=>collect(at,[[['A'],s,d]]);
+  await poll('09:00',5,0);
+  await poll('10:00',0,5);
+  await poll('10:02',0,5);
+  await poll('12:00',8,5);
+  await poll('17:00',0,13);
+  const blocked=await poll('17:02',0,13);
+  assert.equal(blocked.patch.status,'collecting');
+  assert.equal(blocked.patch.stable_complete_poll_count,0);
+  assert.equal(blocked.patch.work_completed_at,null);
+  assert.equal(blocked.rows[0].work_completed_at,time('17:00'));
+  control.unresolved=undefined;
+  assert.equal((await poll('19:45',0,13)).patch.stable_complete_poll_count,0);
+  control.unresolved=0;
+  const ready=await poll('20:58',0,13);
+  assert.equal(ready.patch.status,'completion_candidate');
+  assert.equal(ready.patch.stable_complete_poll_count,1);
+  assert.equal((await poll('20:59',0,13)).patch.stable_complete_poll_count,2);
+  assert.equal(control.finalized,undefined);
+  await poll('21:00',0,13);
+  assert.equal(control.finalized,time('21:00'));
+});
+
+test('no unresolved rows never substitutes for a missing third round or pending delivery',async()=>{
+  const control={unresolved:0};
+  const collect=collector('WAVE1',control);
+  const poll=(at,s,d)=>collect(at,[[['A'],s,d]]);
+  await poll('20:05',5,0);
+  await poll('21:01',0,5);
+  await poll('21:03',0,5);
+  await poll('22:03',9,5);
+  await poll('23:41',0,14);
+  await poll('23:43',0,14);
+  const blocked=await poll('08:00',0,14);
+  assert.equal(blocked.patch.stable_complete_poll_count,0);
+  assert.equal(blocked.patch.status,'collecting');
+  assert.equal(control.finalized,undefined);
+  await poll('08:02',5,14);
+  await poll('08:03',4,15);
+  assert.equal(control.finalized,undefined);
+  await poll('08:05',0,19);
+  await poll('08:06',0,19);
+  assert.equal(control.finalized,undefined);
+  await poll('08:07',0,19);
+  assert.equal(control.finalized,time('08:07',next));
 });

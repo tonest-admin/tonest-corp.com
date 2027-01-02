@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="tonest-build" content="2026-12-23-realtime-timeline-v1">
+<meta name="tonest-build" content="2027-01-02-snapshot-grace-v2">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="referrer" content="origin">
 <title>실시간 현황 | TO:NEST</title>
@@ -290,7 +290,7 @@ function enrichRealtimeRows(rows,directory,schedules){
       display_schedule_status:scheduleVerification(row,info.person,schedules)};
   });
 }
-function toModel(r){const routes=uniq((r.actual_routes||[]).filter(x=>/^\d{3}[A-Z]\d{2}$/.test(String(x)))),extras=uniq(r.extra_routes||[]),rawAlerts=Array.isArray(r.raw_payload?.route_alerts)?r.raw_payload.route_alerts:[],warns=rawAlerts.map(x=>x?.type==="borrowed"?`${x.route} · ${x.owner||"타기사"} 라우트`:x?.route?`${x.route} · 미계약 라우트`:"").filter(Boolean);return{batchId:r.batch_id,scheduleDate:r.schedule_date,campCode:r.camp_code||"",camp:String(r.camp_name||r.camp_code||"-").replace(/^M_/i,"M"),wave:r.wave,driver:r.display_info_name||r.driver_name||r.coupang_id||"이름 없음",coupangId:r.coupang_id||"",identityStatus:r.display_identity_status||"",scheduleStatus:r.display_schedule_status||"",routes,extras,warns,delivery:metricDelivery(r),freshDelivery:metricDelivery(r,"fresh_delivery"),returns:metricCollection(r,"return",true),fresh:metricCollection(r,"freshbag",false),scan:r.round1_scan_started_at||r.scan_started_at,first:r.round1_delivery_started_at||r.delivery_started_at,secondScan:r.round2_scan_started_at,second:r.round2_delivery_started_at,thirdScan:r.round3_scan_started_at,third:r.round3_delivery_started_at,done:doneAt(r),last:r.last_seen_at,freshMiss:r.fresh_miss==="Y",dawnMiss:r.dawn_miss==="Y"}}
+function toModel(r){const routes=uniq((r.actual_routes||[]).filter(x=>/^\d{3}[A-Z]\d{2}$/.test(String(x)))),extras=uniq(r.extra_routes||[]),rawAlerts=Array.isArray(r.route_alerts)?r.route_alerts:[],warns=rawAlerts.map(x=>x?.type==="borrowed"?`${x.route} · ${x.owner||"타기사"} 라우트`:x?.route?`${x.route} · 미계약 라우트`:"").filter(Boolean);return{batchId:r.batch_id,scheduleDate:r.schedule_date,campCode:r.camp_code||"",camp:String(r.camp_name||r.camp_code||"-").replace(/^M_/i,"M"),wave:r.wave,driver:r.display_info_name||r.driver_name||r.coupang_id||"이름 없음",coupangId:r.coupang_id||"",identityStatus:r.display_identity_status||"",scheduleStatus:r.display_schedule_status||"",routes,extras,warns,delivery:metricDelivery(r),freshDelivery:metricDelivery(r,"fresh_delivery"),returns:metricCollection(r,"return",true),fresh:metricCollection(r,"freshbag",false),scan:r.round1_scan_started_at||r.scan_started_at,first:r.round1_delivery_started_at||r.delivery_started_at,secondScan:r.round2_scan_started_at,second:r.round2_delivery_started_at,thirdScan:r.round3_scan_started_at,third:r.round3_delivery_started_at,done:doneAt(r),last:r.last_seen_at,freshMiss:r.fresh_miss==="Y",dawnMiss:r.dawn_miss==="Y"}}
 function groupCamps(rows){
   const map=new Map();
   for(const r of rows){
@@ -513,17 +513,30 @@ function isStarted(r){return !!r.round1_scan_started_at||!!r.scan_started_at||Nu
 // last successful poll as the live snapshot; retain the one-hour completion
 // grace and do not drop data on failed/empty/error polls.
 function latestSuccessfulSnapshotRows(rows,batches){
-  const byBatch=new Map((batches||[]).map(b=>[b.id,b]));
+  const snapshots=new Map();
+  for(const b of batches||[]){
+    if(b.status==='finalized')continue;
+    // Older batches have only an attempt time. A failed request cannot replace a snapshot.
+    const fallback=b.status!=='error'&&!b.last_error?b.last_polled_at:null;
+    const at=parseKst(b.last_successful_snapshot_at||fallback);
+    if(at)snapshots.set(b.id,at.getTime()-15000);
+  }
+  const routeKey=r=>JSON.stringify([r.batch_id,r.wave,r.camp_code||r.camp_name,[...new Set(r.actual_routes||[])].sort()]);
+  const isCurrent=r=>{
+    const since=snapshots.get(r.batch_id),seen=parseKst(r.last_seen_at);
+    return since==null||!seen||seen.getTime()>=since;
+  };
+  const activeRoutes=new Set((rows||[]).filter(r=>r.actual_routes?.length&&isCurrent(r)).map(routeKey));
   return (rows||[]).filter(r=>{
-    const b=byBatch.get(r.batch_id);
-    if(!b)return true;
-    const snapshot=b.last_successful_snapshot_at||(!b.last_error?b.last_polled_at:null);
-    if(!snapshot)return true;
-    const seen=parseKst(r.last_seen_at),polled=parseKst(snapshot);
-    if(!seen||!polled)return true;
-    if(seen.getTime()>=polled.getTime()-15000)return true;
-    const completed=parseKst(r.work_completed_at);
-    return !!completed&&(!!r.driver_pk||!!r.coupang_id)&&Date.now()-completed.getTime()<3600000;
+    if(isCurrent(r))return true;
+    // Only carry over a confirmed final round. Anonymous completed tracks can
+    // stay for one hour unless the same full route set already has a live row.
+    const completed=parseKst(r.wave?doneAt(r):r.work_completed_at);
+    if(!completed)return false;
+    const age=Date.now()-completed.getTime();
+    if(age<0||age>=3600000)return false;
+    return !!(r.driver_pk||r.coupang_id||r.driver_name) ||
+      (!!r.actual_routes?.length&&!activeRoutes.has(routeKey(r)));
   });
 }
 function dedupeRows(rows){
@@ -648,7 +661,7 @@ async function queryAll(){
       .map(b=>`${b.schedule_date}|${b.wave}`));
     const batches=rawBatches.filter(b=>b.camp_code==='__ALL__'||!aggregatedReady.has(`${b.schedule_date}|${b.wave}`));
     const active=batches.filter(b=>b.status!=='finalized'),ids=batches.map(b=>b.id),activeIds=active.map(b=>b.id);
-    const base='id,batch_id,schedule_date,meta_worker_key,driver_pk,camp_code,camp_name,wave,coupang_id,driver_name,scheduled_routes,actual_routes,extra_routes,delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,delivery_total,delivery_complete_rate,return_pending,return_collected,return_uncollected,return_uncollected_raw,return_absent_raw,return_total,return_attempt_rate,return_collection_rate,freshbag_pending,freshbag_collected,freshbag_uncollected,freshbag_total,freshbag_attempt_rate,freshbag_collection_rate,scan_started_at,delivery_started_at,round1_scan_started_at,round1_delivery_started_at,round2_scan_started_at,round2_delivery_started_at,round3_scan_started_at,round3_delivery_started_at,round3_completed_at,expected_rounds,work_completed_at,all_completed_at,last_seen_at,all_done,dawn_miss,fresh_miss,raw_payload,fresh_delivery_assigned,fresh_delivery_scanned,fresh_delivery_completed,fresh_delivery_impossible,fresh_delivery_pdd_miss,fresh_delivery_total,fresh_delivery_complete_rate';
+    const base='id,batch_id,schedule_date,meta_worker_key,driver_pk,camp_code,camp_name,wave,coupang_id,driver_name,scheduled_routes,actual_routes,extra_routes,delivery_assigned,delivery_scanned,delivery_completed,delivery_impossible,delivery_pdd_miss,delivery_total,delivery_complete_rate,return_pending,return_collected,return_uncollected,return_uncollected_raw,return_absent_raw,return_total,return_attempt_rate,return_collection_rate,freshbag_pending,freshbag_collected,freshbag_uncollected,freshbag_total,freshbag_attempt_rate,freshbag_collection_rate,scan_started_at,delivery_started_at,round1_scan_started_at,round1_delivery_started_at,round2_scan_started_at,round2_delivery_started_at,round3_scan_started_at,round3_delivery_started_at,round3_completed_at,expected_rounds,work_completed_at,all_completed_at,last_seen_at,all_done,dawn_miss,fresh_miss,route_alerts:raw_payload->route_alerts,fresh_delivery_assigned,fresh_delivery_scanned,fresh_delivery_completed,fresh_delivery_impossible,fresh_delivery_pdd_miss,fresh_delivery_total,fresh_delivery_complete_rate';
     const byIds=(table,cols,list)=>list.length?readAll(table,cols,q=>q.in('batch_id',list)):Promise.resolve([]);
     const [currentRows,freshRows,finalRows,schedules,directory]=await Promise.all([
       byIds('meta_realtime_current',base+',current_round',activeIds),
