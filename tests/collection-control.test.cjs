@@ -296,3 +296,23 @@ test('one invalid 200 retries only its own page once, no fabricated rows',async(
  await assert.rejects(c.T.fetchMetaByCodeChunks(new Map(),'https://test.test/workers',['X'],'WAVE2','2027-01-02'));
  assert.equal(calls,2);
 });
+
+test('cron records its scheduled KST minute, separate from the real sample time',async()=>{
+ const c=backend(),inputs=[];
+ c.override('runCollector',async(_env,forced,minute)=>{inputs.push([forced,minute])});
+ let done;
+ c.moduleDefault.scheduled({cron:'* * * * *',scheduledTime:Date.parse('2027-01-02T15:00:57Z')},env,{waitUntil:p=>done=p});
+ await done;
+ assert.deepEqual(inputs,[[false,'2027-01-03T00:00:00.000']]);
+});
+test('minute review cannot stop maintenance heartbeat',async()=>{
+ const c=backend(),seen=[];
+ c.override('keepMetaSessionAlive',async()=>{seen.push('heartbeat');return {ok:true}});
+ c.override('sb',async(_e,p)=>{
+   if(p==='rpc/tn_maintain_realtime_minutes'){seen.push('review');throw Error('maintenance unavailable')}
+   return [];
+ });
+ let done;
+ c.moduleDefault.scheduled({cron:'*/5 * * * *'},env,{waitUntil:p=>done=p});await done;
+ assert.deepEqual(seen,['heartbeat','review']);
+});

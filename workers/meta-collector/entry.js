@@ -761,7 +761,7 @@ const PREVIOUS_COLUMNS = [
   ...[1,2,3].flatMap(round=>['scan_started_at','delivery_started_at','completed_at','completion_detected_at','completion_method'].map(field=>'round'+round+'_'+field)),
   'round_tracking:raw_payload->round_tracking'
 ].join(',');
-async function processBatch(env, cookies, batch, directory, lockToken) {
+async function processBatch(env, cookies, batch, directory, lockToken, scheduledMinute=null) {
   await assertCollecting(env);
   const aggregate=batch.camp_code==='__ALL__';
   const codes=aggregate?uniq(batch.meta_camp_codes||[]):metaCampCandidates(batch.meta_camp_codes?.length?batch.meta_camp_codes:[batch.camp_code]);
@@ -941,6 +941,7 @@ async function processBatch(env, cookies, batch, directory, lockToken) {
         main: src,
         tracking_version: 3,
         round_tracking: progress.roundTracking,
+        scheduled_minute: scheduledMinute,
         route_alerts: routeAlerts,
         share_candidate: routeAlerts.length > 0,
         collected_at: now,
@@ -1574,7 +1575,7 @@ async function recoverMetaSession(env,state) {
 // Worker entry
 // ============================================================================
 
-const BUILD_VERSION='2027-01-02-minute-v4';
+const BUILD_VERSION='2027-01-02-minute-review-v5';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();
@@ -1705,13 +1706,13 @@ async function assertCollecting(env){
   const rows=await sbGet(env,'meta_backend_state?id=eq.1&select=collector_paused');
   if(rows?.[0]?.collector_paused===true)throw new CollectorPaused();
 }
-async function runCollector(env,force=false){
+async function runCollector(env,force=false,scheduledMinute=null){
   const key=supabaseUrl(env);
   if(singleFlights.has(key))return {ok:true,skipped:'COLLECTOR_ALREADY_RUNNING'};
-  const promise=runCollectorOnce(env,force);singleFlights.set(key,promise);
+  const promise=runCollectorOnce(env,force,scheduledMinute);singleFlights.set(key,promise);
   try{return await promise;}finally{if(singleFlights.get(key)===promise)singleFlights.delete(key);}
 }
-async function runCollectorOnce(env,force){
+async function runCollectorOnce(env,force,scheduledMinute){
   requireConfig(env);
   const state=await sessionState(env);
   if(state?.collector_paused)return {ok:true,paused:true,at:nowIso(),results:[]};
@@ -1737,7 +1738,7 @@ async function runCollectorOnce(env,force){
         claimed=await sbPost(env,'rpc/meta_claim_realtime_batch',{p_batch_id:batch.id,p_token:lockToken,p_lease_seconds:240});
         if(!claimed){results.push({wave:batch.wave,skipped:'collector_locked'});continue;}
         directory ??= await loadDriverDirectory(env);
-        const value=await processBatch(env,cookies,batch,directory,lockToken);
+        const value=await processBatch(env,cookies,batch,directory,lockToken,scheduledMinute);
         results.push(value);successes++;
       }catch(e){
         if(e.code==='COLLECTOR_PAUSED')return {ok:true,paused:true,at:nowIso(),results};
@@ -1889,9 +1890,13 @@ const worker={
         try {await sbPost(env,'rpc/tn_archive_legacy_final_duplicates',{p_limit:500});}catch(e){console.error('TONEST LEGACY EVIDENCE',e.message);}
         const result=await keepMetaSessionAlive(env,{renew:true,skipRecent:true});
         if(!result.ok)console.error('TONEST SESSION MAINTENANCE',JSON.stringify(result));
+        try {await sbPost(env,'rpc/tn_maintain_realtime_minutes',{});}
+        catch(e){console.error('TONEST MINUTE REVIEW',e.message);}
       })().catch(e=>console.error('TONEST SESSION HEARTBEAT',e.message)));
     }else{
-      ctx.waitUntil(runCollector(env).catch(e=>console.error('TONEST META CRON',e.message)));
+      const slot=Number.isFinite(event?.scheduledTime)
+        ? kstIsoAt(Math.floor(event.scheduledTime/60000)*60000) : null;
+      ctx.waitUntil(runCollector(env,false,slot).catch(e=>console.error('TONEST META CRON',e.message)));
     }
   }
 };
