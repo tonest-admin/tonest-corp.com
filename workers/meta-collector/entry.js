@@ -1566,7 +1566,7 @@ async function recoverMetaSession(env,state) {
 // Worker entry
 // ============================================================================
 
-const BUILD_VERSION='2027-01-02-retention-session-v2';
+const BUILD_VERSION='2027-01-02-round-reload-v3';
 const schemaResults=new Map();
 const masterResults=new Map();
 const singleFlights=new Map();

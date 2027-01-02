@@ -8,6 +8,42 @@ export function tsMs(value) {
 }
 export const kstIso = ms => new Date(ms + 9 * 3600000).toISOString().slice(0, -1);
 const n = value => Math.max(0, Number(value) || 0);
+const MIN_RELOAD = 3, BULK_RELOAD = 30, SERIES_RELOAD = 10;
+
+// Use the net change in the scanned pool. A delivery removes a parcel
+// from that pool, while a plan, a return or a bag count adds no scans.
+function reloadSample(prev, d, prior, now) {
+  const delivered = n(d.completed) - n(prev.delivery_completed);
+  const scanned = n(d.scanned) - n(prev.delivery_scanned);
+  const assignedDrop = n(prev.delivery_assigned) - n(d.assigned);
+  const reversed = Math.max(0,n(prev.delivery_impossible)-n(d.impossible))
+    + Math.max(0,n(prev.delivery_pdd_miss)-n(d.pdd));
+  // A counter reset, missing polls or a delivery correction on its own
+  // must not manufacture a new scan. Withdrawn volume reduces the evidence.
+  if (delivered < 0) return null;
+  let change = scanned + delivered - reversed;
+  if (delivered && scanned <= 0 && change > 0) {
+    change = Math.min(change,Math.max(0,assignedDrop),n(d.scanned));
+  }
+  if (!prior && change <= 0) return null;
+  if (prior && change === 0) return prior;
+  const qty = n(prior?.qty) + change;
+  if (qty <= 0) return null;
+  return {
+    scan_at:prior?.scan_at || now,
+    last_scan_at:change > 0 ? now : prior.last_scan_at,
+    qty, samples:n(prior?.samples)+(change > 0 ? 1 : 0),
+    delivered_before:prior?.delivered_before ?? n(prev.delivery_completed),
+    scanned_before:prior?.scanned_before ?? n(prev.delivery_scanned)
+  };
+}
+
+function reloadReason(sample) {
+  if (sample?.qty >= BULK_RELOAD) return 'bulk';
+  if (sample?.qty >= SERIES_RELOAD && sample.samples >= 2) return 'series';
+  return null;
+}
+
 function roundFields(prev, round) {
   return {
     scan: prev?.[`round${round}_scan_started_at`] || (round === 1 ? prev?.scan_started_at : null) || null,
@@ -49,7 +85,18 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
   // changes and a rescan must not move the last actual delivery forward.
   let lastDelivery = tracking.last_delivery_at ||
     (previousRound.delivery ? (prev.last_progress_at || previousRound.delivery) : null);
-  let rescan = tracking.rescan_at || null;
+  // Keep the evidence with this worker's snapshot through finalization.
+  // At most two real boundaries and the last four discarded candidates.
+  const transitions = Array.isArray(tracking.transitions) ? tracking.transitions.slice(-2) : [];
+  const ignored = Array.isArray(tracking.ignored) ? tracking.ignored.slice(-4) : [];
+  let pending = tracking.pending || null;
+  function discard(reason) {
+    if (pending) {
+      ignored.push({...pending,round:currentRound,previous_delivery_at:lastDelivery,at:now,reason});
+      if (ignored.length > 4) ignored.shift();
+      pending = null;
+    }
+  }
   let advanced = false;
   // Joining a run already in progress does not reveal its first scan/delivery.
   if (!prev && completed > 0) lastDelivery = now;
@@ -57,9 +104,14 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
     rounds[1].scan = now;
   }
   if (prev && lastDelivery && currentRound < expRounds) {
-    if (scanMoved && !rescan) rescan = now;
-    // Remember the start of a scan run that straddles the idle threshold.
-    // If deliveries resume before 30 minutes, discard the tentative boundary.
+    // An isolated correction must not backdate the next real load.
+    if (pending?.qty < MIN_RELOAD && scanMoved && elapsed(pending.last_scan_at) > 5) {
+      discard('isolated');
+    }
+    const prior = pending;
+    const next = reloadSample(prev,d,prior,now);
+    if (!next) discard('withdrawn');
+    else pending = next;
     const idle = elapsed(lastDelivery) >= 30;
     // A jump in deliveries across a collection gap cannot prove silence.
     if (!previousRound.completed && idle && !deliveryMoved) {
@@ -67,23 +119,37 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
       previousRound.detected = now;
       previousRound.method = 'idle_30m';
     }
-    if (previousRound.completed && rescan && (scanMoved || !deliveryMoved)) {
+    // A bulk load or repeated increases can establish a boundary without
+    // 30 minutes of silence. Require a distinct confirmation sample: a
+    // delivery may be that sample, but cannot establish a pause by itself.
+    const confirmed = prior && nowMs > tsMs(prev.last_seen_at) &&
+      reloadReason(prior) && reloadReason(pending);
+    const established = previousRound.completed && pending?.qty >= MIN_RELOAD;
+    if (established || confirmed) {
+      if (!previousRound.completed) {
+        previousRound.completed = lastDelivery;
+        previousRound.detected = now;
+        previousRound.method = 'round_rescan';
+      } else if (tsMs(previousRound.completed) > tsMs(pending.scan_at)) {
+        previousRound.completed = pending.scan_at;
+      }
+      transitions.push({...pending,round:currentRound+1,previous_delivery_at:lastDelivery,
+        at:now,reason:confirmed || previousRound.method});
       currentRound++;
       advanced = true;
-      rounds[currentRound].scan = rescan;
+      rounds[currentRound].scan = pending.scan_at;
       lastDelivery = null;
-      rescan = null;
+      pending = null;
     } else if (deliveryMoved) {
-      // Continued deliveries without a new scan belong to the same run.
+      discard('continued');
       previousRound.completed = previousRound.detected = previousRound.method = null;
-      rescan = null;
     }
   }
   const round = rounds[currentRound];
   if (deliveryMoved) {
     if (!lastDelivery) round.delivery ||= now;
     lastDelivery = now;
-    rescan = null;
+    pending = null;
   }
   const deliveryRemaining = n(d.scanned), returnRemaining = night ? 0 : n(ret?.pending);
   const freshbagRemaining = n(fb.pending), totalRemaining = deliveryRemaining+returnRemaining+freshbagRemaining;
@@ -127,7 +193,8 @@ export function advanceProgress(prev, d, ret, fb, batch, now) {
     round.method ||= completionMethod;
   }
   return {expRounds,currentRound,rounds,lastProgressAt,lastScanActivityAt,exactCandidate,
-    roundTracking:{round:currentRound,last_delivery_at:lastDelivery,rescan_at:rescan},
+    roundTracking:{version:2,round:currentRound,last_delivery_at:lastDelivery,
+      rescan_at:pending?.scan_at || null,pending,transitions:transitions.slice(-2),ignored},
     workCompletedAt,completionMethod,completionDetectedAt,deliveryDone,returnDone,freshbagDone,
     totalRemaining,reopenedByScan:reopened};
 }

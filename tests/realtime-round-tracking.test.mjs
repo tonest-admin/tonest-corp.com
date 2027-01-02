@@ -179,6 +179,166 @@ test('a short rescan during uninterrupted delivery stays in the same round',asyn
   assert.equal(r.round2_scan_started_at,null);
 });
 
+// Exercise the deployed projection and JSON round trip, including changes
+// to assigned (planned) packages before they move to the scanned pool.
+for (const resume of ['14:29','14:30','14:31']) {
+  test('day: a second load survives a delivery at '+resume,async()=>{
+    const run=collector();
+    const poll=async(t,s,d,a=0)=>(await run(t,[[['A'],s,d,a,3,1]])).rows[0];
+    await poll('09:00',300,0);
+    await poll('10:00',299,1);
+    await poll('14:00',16,284);
+    await poll('14:02',16,284,150);
+    await poll('14:10',76,284,90);
+    const scanned=await poll('14:21',136,284,30);
+    assert.equal(scanned.current_round,2);
+    assert.equal(scanned.round2_scan_started_at,time('14:10'));
+    assert.equal(scanned.round2_delivery_started_at,null);
+    assert.equal(scanned.work_completed_at,null);
+    await poll('14:28',166,284);
+    const next=await poll(resume,165,285);
+    assert.equal(next.round2_scan_started_at,time('14:10'));
+    assert.equal(next.round2_delivery_started_at,time(resume));
+    assert.equal(next.round1_delivery_started_at,time('10:00'));
+    assert(next.round1_completed_at<=next.round2_scan_started_at);
+    const event=next.raw_payload.round_tracking.transitions[0];
+    assert.equal(event.scan_at,time('14:10'));
+    assert.equal(event.qty,120);
+    assert.equal(event.samples,2);
+    assert.equal(event.reason,'bulk');
+  });
+}
+
+test('one big observation, then immediate resumption confirms the load, not a planned increase',async()=>{
+  const run=collector();
+  const poll=async(t,s,d,a=0)=>(await run(t,[[['A'],s,d,a]])).rows[0];
+  await poll('09:00',120,0);
+  await poll('10:00',10,110,75);
+  await poll('10:08',85,110);
+  const row=await poll('10:09',84,111);
+  assert.equal(row.current_round,2);
+  assert.equal(row.round2_scan_started_at,time('10:08'));
+  assert.equal(row.round2_delivery_started_at,time('10:09'));
+  assert.equal(row.work_completed_at,null);
+});
+
+test('night: two short reloads, midnight, no fourth round, no finish before the third delivery',async()=>{
+  const run=collector('WAVE1');
+  const poll=async(t,s,d,a=0)=>(await run(t,[[['N'],s,d,a,0,5]])).rows[0];
+  await poll('20:00',70,0);
+  await poll('21:20',4,66,12);
+  await poll('21:24',10,66,6);
+  await poll('21:27',16,66);
+  const second=await poll('21:31',15,67);
+  assert.equal(second.current_round,2);
+  assert.equal(second.round2_scan_started_at,time('21:24'));
+  assert.equal(second.round2_delivery_started_at,time('21:31'));
+  assert.equal(second.work_completed_at,null);
+  await poll('23:52',2,80,52);
+  await poll('23:57',54,80);
+  const third=await poll('00:01',54,80);
+  assert.equal(third.current_round,3);
+  assert.equal(third.round3_scan_started_at,time('23:57'));
+  assert.equal(third.round3_delivery_started_at,null);
+  assert.equal(third.work_completed_at,null);
+  const active=await poll('00:03',53,81);
+  assert.equal(active.round3_delivery_started_at,time('00:03',next));
+  await poll('01:00',1,133);
+  await poll('01:15',41,133);
+  await poll('01:17',40,134);
+  await poll('02:30',0,174);
+  const done=await poll('02:32',0,174);
+  assert.equal(done.current_round,3);
+  assert.equal(done.round3_delivery_started_at,time('00:03',next));
+  assert.equal(done.work_completed_at,time('02:30',next));
+  assert.deepEqual(done.raw_payload.round_tracking.transitions.map(x=>x.reason),['series','bulk']);
+});
+
+test('one or two extra scans never advance after idle or two clear polls',async()=>{
+  for(const wave of ['WAVE1','WAVE2'])for(const extra of [1,2])for(const pending of [0,5]){
+    const run=collector(wave);
+    const poll=async(t,s,d)=>(await run(t,[[['A'],s,d]])).rows[0];
+    await poll('20:10',20+pending,0);
+    await poll('21:00',pending,20);
+    await poll('21:01',pending,20);
+    await poll('21:05',pending+extra,20);
+    const paused=await poll('21:30',pending+extra,20);
+    assert.equal(paused.current_round,1);
+    const resumed=await poll('21:31',pending+extra-1,21);
+    assert.equal(resumed.current_round,1);
+    assert.equal(resumed.round2_scan_started_at,null);
+    assert.equal(resumed.work_completed_at,null);
+    assert.equal(resumed.raw_payload.round_tracking.ignored.at(-1).qty,extra);
+  }
+});
+
+test('withdrawn scans, counter corrections and repeated samples do not create loads',async()=>{
+  const run=collector();
+  const poll=async(t,s,d,a=0)=>(await run(t,[[['A'],s,d,a]])).rows[0];
+  await poll('09:00',50,0);
+  await poll('10:00',10,40,35);
+  await poll('10:01',45,40);
+  await poll('10:02',10,40,35);
+  await poll('10:03',21,40,24);
+  await poll('10:04',21,40,24);
+  await poll('10:05',10,40,35);
+  await poll('10:06',10,40,35);
+  assert.equal((await poll('10:31',10,40,35)).current_round,1);
+  const next=await poll('10:32',9,41,35);
+  assert.equal(next.current_round,1);
+  assert.equal(next.round2_scan_started_at,null);
+});
+
+test('an isolated extra scan cannot backdate a later load and ignored evidence stays bounded',async()=>{
+  const run=collector();
+  const poll=async(t,s,d)=>(await run(t,[[['A'],s,d]])).rows[0];
+  await poll('09:00',10,0);
+  await poll('10:00',5,5);
+  for(let i=0;i<12;i++){
+    await poll('11:'+String(i*2).padStart(2,'0'),6,5+i);
+    await poll('11:'+String(i*2+1).padStart(2,'0'),5,6+i);
+  }
+  await poll('11:24',6,17);
+  await poll('11:40',60,17);
+  const r=await poll('11:44',59,18);
+  assert.equal(r.round2_scan_started_at,time('11:40'));
+  assert.equal(r.round2_delivery_started_at,time('11:44'));
+  assert(r.raw_payload.round_tracking.ignored.length<=4);
+  assert(JSON.stringify(r.raw_payload.round_tracking).length<2048);
+});
+
+test('delivery corrections or one repeated sample cannot confirm a second load',()=>{
+  const prev={current_round:1,round1_delivery_started_at:time('10:00'),
+    last_seen_at:time('11:10'),round_tracking:{round:1,last_delivery_at:time('11:00')},
+    delivery_completed:80,delivery_scanned:10,delivery_impossible:30};
+  const d={assigned:0,scanned:40,completed:80,impossible:0,pdd:0,total:120};
+  const corrected=advanceProgress(prev,d,{pending:0},{pending:0},batch,time('11:31'));
+  assert.equal(corrected.currentRound,1);
+  assert.equal(corrected.roundTracking.pending,null);
+  const prior={...prev,delivery_impossible:0,delivery_assigned:30};
+  const first=advanceProgress(prior,d,{pending:0},{pending:0},batch,time('11:11'));
+  const replay=advanceProgress({...prior,delivery_scanned:40,delivery_assigned:0,
+    last_seen_at:time('11:11'),round_tracking:first.roundTracking},
+    d,{pending:0},{pending:0},batch,time('11:11'));
+  assert.equal(replay.currentRound,1);
+  assert.equal(replay.roundTracking.pending.samples,1);
+});
+
+test('an archived partial recovery retains the observed scan, never invents a start or closes',()=>{
+  const boundary={round:2,scan_at:time('15:01'),qty:36,samples:2,reason:'recovered_scan'};
+  const prev={current_round:2,round1_delivery_started_at:time('10:00'),
+    round2_scan_started_at:boundary.scan_at,round2_delivery_started_at:null,
+    last_seen_at:time('17:50'),delivery_completed:125,delivery_scanned:3,
+    round_tracking:{round:2,last_delivery_at:time('17:48'),transitions:[boundary]}};
+  const p=advanceProgress(prev,{assigned:0,scanned:0,completed:128,total:128},
+    {pending:0},{pending:0},batch,time('17:52'));
+  assert.equal(p.currentRound,2);
+  assert.equal(p.rounds[2].scan,boundary.scan_at);
+  assert.equal(p.rounds[2].delivery,null);
+  assert.equal(p.workCompletedAt,null);
+  assert.deepEqual(p.roundTracking.transitions,[boundary]);
+});
+
 test('day: 60-minute small tail, new activity reopens it without losing the previous run',async()=>{
   const poll=collector();
   await poll('09:00',[[['A'],10,0]]);
